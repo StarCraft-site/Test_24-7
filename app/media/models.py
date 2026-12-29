@@ -27,6 +27,4 @@ class RenderSettings:
     sync_mode: str = "once"
     music_volume: float = 1.0
     original_volume: float = 1.0
-    fade_in_ms: int = 0
-    fade_out_ms: int = 0
     original_has_audio: bool = True
