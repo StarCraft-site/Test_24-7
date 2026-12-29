@@ -65,15 +65,28 @@ def _is_gif(message: Message, name: str, mime: str) -> bool:
 
 
 async def _extract_audio(video_path: Path, output_path: Path):
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-y", "-hide_banner", "-nostdin", "-i", str(video_path),
-        "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k",
-        "-movflags", "+faststart", str(output_path),
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-    )
-    _, err = await proc.communicate()
+    log_path = output_path.with_suffix(".extract.log")
+    with log_path.open("wb") as error_log:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-i", str(video_path), "-map", "0:a:0", "-vn", "-c:a", "aac",
+            "-b:a", "192k", "-movflags", "+faststart", str(output_path),
+            stdout=asyncio.subprocess.DEVNULL, stderr=error_log,
+        )
+        try:
+            await proc.wait()
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=4)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+            raise
     if proc.returncode:
-        raise ValueError("استخراج صدا از ویدئوی دوم ناموفق بود: " + err.decode(errors="replace")[-500:])
+        detail = log_path.read_text(errors="replace")[-500:]
+        raise ValueError("استخراج صدا از ویدئوی دوم ناموفق بود: " + detail)
 
 
 def _workspace(data):
@@ -307,6 +320,12 @@ async def receive_audio(message: Message, state: FSMContext, config: Config):
 
 @router.message(ProjectFlow.source_video)
 async def receive_source_video(message: Message, state: FSMContext, config: Config):
+    uid = message.from_user.id
+    task = asyncio.current_task()
+    if uid in active_jobs:
+        await message.answer("یک عملیات دیگر برای شما در حال اجراست؛ ابتدا /cancel را بزن.")
+        return
+    active_jobs[uid] = task
     data = await state.get_data()
     try:
         path, name, _ = await _download(message, _workspace(data) / "source_video", config)
@@ -323,8 +342,13 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
             audio_duration_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
         )
         await _ask_mode(message, state)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         await message.answer(f"استخراج صدا ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
+    finally:
+        if active_jobs.get(uid) is task:
+            active_jobs.pop(uid, None)
 
 
 @router.callback_query(F.data.startswith("mode_"))
