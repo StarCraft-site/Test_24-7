@@ -256,12 +256,13 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
         info = await probe_media(path)
         if not info.has_video:
             raise ValueError("فایل اول باید ویدئو یا GIF باشد.")
-        if info.duration_ms > config.max_seconds * 1000:
-            raise ValueError(f"مدت فایل بیشتر از {config.max_seconds//60} دقیقه است.")
+        visual_duration_ms = info.video_duration_ms or info.duration_ms
+        if visual_duration_ms > config.max_seconds * 1000:
+            raise ValueError(f"مدت تصویر بیشتر از {config.max_seconds//60} دقیقه است.")
         await state.update_data(
             workspace=str(folder), visual=str(path), visual_name=name,
             visual_is_gif=_is_gif(message, name, mime),
-            visual_info={"duration_ms": info.duration_ms, "has_audio": info.has_audio},
+            visual_info={"duration_ms": visual_duration_ms, "has_audio": info.has_audio},
             music_volume=1.0, original_volume=1.0, fade_in_ms=0, fade_out_ms=0,
         )
         await state.set_state(ProjectFlow.audio_source)
@@ -290,9 +291,10 @@ async def receive_audio(message: Message, state: FSMContext, config: Config):
         info = await probe_media(path)
         if not info.has_audio:
             raise ValueError("فایل انتخاب‌شده ترک صوتی ندارد.")
-        if info.duration_ms > config.max_seconds * 1000:
-            raise ValueError(f"مدت فایل بیشتر از {config.max_seconds//60} دقیقه است.")
-        await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=info.duration_ms)
+        audio_duration_ms = info.audio_duration_ms or info.duration_ms
+        if audio_duration_ms > config.max_seconds * 1000:
+            raise ValueError(f"مدت موسیقی بیشتر از {config.max_seconds//60} دقیقه است.")
+        await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=audio_duration_ms)
         await _ask_mode(message, state)
     except Exception as exc:
         await message.answer(f"دریافت موسیقی ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
@@ -313,7 +315,7 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
         audio_info = await probe_media(audio_path)
         await state.update_data(
             audio=str(audio_path), audio_name=f"صدای استخراج‌شده از {name}",
-            audio_duration_ms=audio_info.duration_ms,
+            audio_duration_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
         )
         await _ask_mode(message, state)
     except Exception as exc:
