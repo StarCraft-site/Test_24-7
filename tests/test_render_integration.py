@@ -161,3 +161,27 @@ def test_ffmpeg_mixes_original_video_audio_with_music(tmp_path):
         assert result.has_audio is True
 
     asyncio.run(scenario())
+
+def test_ffmpeg_renders_visual_and_audio_rain_layers(tmp_path):
+    async def scenario():
+        visual, audio = await _make_media(tmp_path, 1.5, 1.5)
+        visual_info = await probe_media(visual)
+        audio_info = await probe_media(audio)
+        output = tmp_path / "rain-result.mp4"
+        settings = RenderSettings(
+            visual=visual, audio=audio, output=output, mode="replace",
+            visual_is_gif=False, visual_duration_ms=visual_info.video_duration_ms,
+            audio_duration_ms=audio_info.audio_duration_ms,
+            rain_visual="normal", rain_visual_intensity=3,
+            rain_audio="soft", rain_audio_intensity=2,
+        )
+        await run_ffmpeg(
+            build_render_command(settings), duration_ms=visual_info.video_duration_ms,
+            stderr_path=tmp_path / "rain-ffmpeg.log",
+        )
+        result = await probe_media(output)
+        assert result.has_video is True
+        assert result.has_audio is True
+        assert result.duration_ms >= 1200
+
+    asyncio.run(scenario())
