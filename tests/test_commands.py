@@ -56,7 +56,7 @@ def test_visual_rain_adds_overlay_filter_without_changing_input_video():
 def test_rain_audio_is_mixed_as_independent_third_layer():
     command = build_render_command(settings(rain_audio="roof", rain_audio_intensity=2))
     graph = command[command.index("-filter_complex") + 1]
-    assert "anoisesrc" in command
+    assert any("anoisesrc" in part for part in command)
     assert "[2:a]" in graph
     assert "amix=inputs=2" in graph
 
