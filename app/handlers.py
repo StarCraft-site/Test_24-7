@@ -372,6 +372,17 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
+
+
+@router.callback_query(F.data == "edit_trim")
+async def edit_trim(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_start)
+    await callback.message.edit_text(
+        "زمان شروع جدید را وارد کن. فرمت: <code>00:12.35</code> یا <code>01:02:03.45</code>."
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data == "cancel_project")
 async def cancel_project(callback: CallbackQuery, state: FSMContext):
     await _stop_active(callback.from_user.id)
