@@ -7,6 +7,3 @@ class ProjectFlow(StatesGroup):
     audio_file = State()
     source_video = State()
     mode = State()
-    trim_start = State()
-    trim_end = State()
-    trim_adjust = State()
