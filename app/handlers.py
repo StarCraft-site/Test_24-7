@@ -462,7 +462,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         if output.stat().st_size > config.max_output_mb * 1024 * 1024:
             raise ValueError(
                 f"حجم خروجی بیشتر از {config.max_output_mb} مگابایت شد. "
-                "برای خروجی سبک‌تر، مدت یا کیفیت ویدئو را کاهش بده."
+                "برای خروجی سبک‌تر، مدت ویدئو را کوتاه‌تر کن یا فایل ورودی سبک‌تری بفرست."
             )
         await status.edit_text("پردازش تمام شد؛ در حال ارسال فایل…")
         await bot.send_video(
