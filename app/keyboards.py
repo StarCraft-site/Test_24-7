@@ -26,4 +26,5 @@ def mode_keyboard():
 def confirm_keyboard():
     return keyboard(
         [("ساخت خروجی", "render"), ("لغو پروژه", "cancel_project")],
+        [("ویرایش زمان برش", "edit_trim")],
     )
