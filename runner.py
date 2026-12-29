@@ -10,6 +10,8 @@ import json
 RUN_SECONDS = 330 * 60
 RESTART_DELAY = 15
 
+STOP_FLAG = ".stop-chain"
+
 start_time = time.monotonic()
 end_time = start_time + RUN_SECONDS
 
@@ -43,6 +45,12 @@ def start_next_workflow():
 
     with urllib.request.urlopen(request, timeout=30) as response:
         print("Next workflow started:", response.status)
+
+
+def should_start_next_workflow():
+    """اگر این نسخه یدکی بوده (زنجیرهٔ فعال دیگری وجود داشته)،
+    زنجیره را ادامه نده تا تعداد زنجیره‌های موازی افزایش پیدا نکند."""
+    return not os.path.exists(STOP_FLAG)
 
 
 try:
@@ -90,6 +98,8 @@ finally:
 
 print("Requesting next workflow...")
 
-start_next_workflow()
-
-print("Next workflow successfully queued.")
+if should_start_next_workflow():
+    start_next_workflow()
+    print("Next workflow successfully queued.")
+else:
+    print("Stop flag present — this run was a standby; chain continues by the active instance.")
