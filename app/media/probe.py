@@ -45,13 +45,25 @@ async def probe_media(path: Path) -> MediaInfo:
         format_duration = float(fmt.get("duration", 0) or 0)
     except (TypeError, ValueError):
         format_duration = 0.0
-    duration = max([format_duration, *(_stream_duration(s) for s in streams)], default=0.0)
+
+    video_streams = [s for s in streams if s.get("codec_type") == "video"]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+    video_duration = max((_stream_duration(s) for s in video_streams), default=0.0)
+    audio_duration = max((_stream_duration(s) for s in audio_streams), default=0.0)
+    if video_streams and video_duration <= 0:
+        video_duration = format_duration
+    if audio_streams and audio_duration <= 0:
+        audio_duration = format_duration
+    duration = max(format_duration, video_duration, audio_duration)
     if duration <= 0:
         raise ValueError("مدت فایل قابل تشخیص نیست یا فایل خالی است.")
+
     return MediaInfo(
         path=path,
         duration_ms=round(duration * 1000),
-        has_video=any(s.get("codec_type") == "video" for s in streams),
-        has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        video_duration_ms=round(video_duration * 1000),
+        audio_duration_ms=round(audio_duration * 1000),
+        has_video=bool(video_streams),
+        has_audio=bool(audio_streams),
         format_name=fmt.get("format_name", ""),
     )
