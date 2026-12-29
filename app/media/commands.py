@@ -17,25 +17,36 @@ def _seconds(ms: int) -> str:
 
 
 def _rain_video_filter(kind: str, intensity: int) -> str:
-    levels = {"soft": 12, "normal": 26, "heavy": 48, "torrential": 78, "cinematic": 58}
-    count = max(1, round(levels[kind] * intensity / 3))
-    speed = 3 + intensity * 2
-    filters = []
-    for i in range(count):
+    profiles = {
+        "soft": (5, 58, 1.0, 0.9),
+        "normal": (9, 48, 1.5, 1.2),
+        "heavy": (14, 37, 2.0, 1.6),
+        "torrential": (20, 29, 2.8, 2.0),
+        "cinematic": (12, 39, 2.1, 1.5),
+    }
+    drops, spacing, width, speed = profiles[kind]
+    drops = max(3, round(drops * intensity / 3))
+    brightness = 18 + intensity * 7
+    layers = []
+    for i in range(drops):
         seed = i + 1
-        width = 1 if i % 4 else 2
-        height = 7 + (seed * 13) % (9 + intensity * 5)
-        opacity = 0.14 + intensity * 0.035
-        x = f"mod({seed * 97}+t*{0.12 + (seed % 5) * 0.025:.3f},{'iw'})"
-        y = f"mod({seed * 53}+t*{speed + seed % 4},{'ih'})"
-        filters.append(
-            f"drawbox=x='{x}':y='{y}':w={width}:h={height}:"
-            f"color=white@{opacity:.3f}:t=fill"
+        stride = spacing + (seed * 11) % 17
+        thickness = width + (seed % 3) * 0.35
+        length = 7 + (seed * 13) % (9 + intensity * 5)
+        drift = speed + (seed % 5) * 0.23
+        layers.append(
+            f"if(lt(mod(X+Y*0.36+T*{drift:.3f}+{seed * 19}\\,{stride})\\,{thickness:.2f})"
+            f"*lt(mod(Y+T*{drift * 1.7:.3f}+{seed * 31}\\,{stride * 1.9:.2f})\\,{length})"
+            f"\\,{brightness}\\,0)"
         )
+    rain = "+".join(layers)
+    red = f"r(X\\,Y)+({rain})"
+    green = f"g(X\\,Y)+({rain})"
+    blue = f"b(X\\,Y)+({rain})"
+    result = f"format=gbrp,geq=r='{red}':g='{green}':b='{blue}',format=yuv420p"
     if kind == "cinematic":
-        filters.extend(["eq=contrast=1.04:saturation=0.94", "vignette=PI/5"])
-    return ",".join(filters)
-
+        result += ",eq=contrast=1.04:saturation=0.94,vignette=PI/5"
+    return result
 
 def build_render_command(settings: RenderSettings) -> list[str]:
     clip_ms = settings.audio_duration_ms
