@@ -49,8 +49,8 @@ def test_keep_mode_does_not_add_unused_music_filter_graph():
 def test_visual_rain_adds_overlay_filter_without_changing_input_video():
     command = build_render_command(settings(rain_visual="heavy", rain_visual_intensity=4))
     vf = command[command.index("-vf") + 1]
-    assert "drawbox=" in vf
-    assert vf.count("drawbox=") > 20
+    assert "geq=" in vf
+    assert "T*" in vf
 
 
 def test_rain_audio_is_mixed_as_independent_third_layer():
