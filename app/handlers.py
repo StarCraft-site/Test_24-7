@@ -12,12 +12,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
-from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard, trim_adjust_keyboard
+from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
-from app.media.timing import parse_timestamp, validate_trim
 from app.states import ProjectFlow
 
 log = logging.getLogger("media-studio")
@@ -95,7 +94,7 @@ def _workspace(data):
 
 
 def _project_complete(data: dict) -> bool:
-    required = ("visual", "audio", "trim_start_ms", "trim_end_ms", "mode")
+    required = ("visual", "audio", "mode")
     return all(data.get(key) is not None for key in required)
 
 
@@ -122,57 +121,31 @@ async def _ask_mode(message: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("visual_is_gif") or not data.get("visual_info", {}).get("has_audio"):
         await state.update_data(mode="replace")
-        await _ask_trim(message, state)
+        await _after_audio_selection(message, state)
     else:
         await state.set_state(ProjectFlow.mode)
         await message.answer("صدای ویدئوی اصلی چطور مدیریت شود؟", reply_markup=mode_keyboard())
 
 
-async def _show_trim_panel(message: Message, state: FSMContext, active: str = "start"):
+async def _after_audio_selection(message: Message, state: FSMContext):
     data = await state.get_data()
-    await state.set_state(ProjectFlow.trim_adjust)
-    await message.answer(
-        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
-        "نقطه شروع یا پایان را انتخاب کن و با دکمه‌ها زمان را با دقت ۰٫۱ ثانیه تغییر بده.\n\n"
-        f"شروع: <code>{data['trim_start_ms']/1000:.2f}</code> ثانیه\n"
-        f"پایان: <code>{data['trim_end_ms']/1000:.2f}</code> ثانیه",
-        reply_markup=trim_adjust_keyboard(data["trim_start_ms"], data["trim_end_ms"], active),
-    )
-
-
-async def _ask_trim(message: Message, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_start)
-    await message.answer(
-        "زمان شروع موسیقی را وارد کن. فرمت: <code>00:12.35</code> یا <code>01:02:03.45</code>\n"
-        "برای شروع از ابتدای فایل، <code>0</code> بفرست."
-    )
-
-
-async def _after_trim(message: Message, state: FSMContext):
-    data = await state.get_data()
-    if data["mode"] in {"keep", "mute"}:
-        await state.update_data(sync_mode="once")
-        await _show_summary(message, state)
-        return
     visual_ms = data["visual_info"]["duration_ms"]
-    clip_ms = data["trim_end_ms"] - data["trim_start_ms"]
-    if clip_ms < visual_ms:
+    audio_ms = data["audio_duration_ms"]
+    if audio_ms < visual_ms:
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
-            "موسیقی از ویدئو کوتاه‌تر است. اگر بخواهی، موسیقی تا پایان ویدئو تکرار می‌شود.\n"
-            "این تنظیم مستقل از برش موسیقی است.",
+            "فایل صوتی از ویدئو کوتاه‌تر است. اگر بخواهی، صدا تا پایان ویدئو تکرار می‌شود.",
             reply_markup=keyboard(
-                [("تکرار موسیقی تا پایان ویدئو", "sync_repeat_audio")],
+                [("تکرار صدا تا پایان ویدئو", "sync_repeat_audio")],
                 [("بدون تکرار", "sync_once")],
             ),
         )
-    elif clip_ms > visual_ms:
+    elif audio_ms > visual_ms:
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
-            "ویدئو/GIF از موسیقی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا موسیقی تمام شود.\n"
-            "این تنظیم مستقل از برش موسیقی است.",
+            "ویدئو/GIF از فایل صوتی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا صدا تمام شود.",
             reply_markup=keyboard(
-                [("تکرار ویدئو/GIF تا پایان موسیقی", "sync_repeat_visual")],
+                [("تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual")],
                 [("بدون تکرار", "sync_once")],
             ),
         )
@@ -192,13 +165,10 @@ async def _show_summary(message: Message, state: FSMContext):
         "repeat_audio": "تکرار موسیقی تا پایان تصویر",
         "repeat_visual": "تکرار تصویر تا پایان موسیقی",
     }
-    start = data["trim_start_ms"] / 1000
-    end = data["trim_end_ms"] / 1000
     await message.answer(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
         f"تشخیص صدا: {'صدای ویدئو موجود است' if data.get('visual_info', {}).get('has_audio') else 'ویدئو صدای اصلی ندارد'}\n"
-        f"برش موسیقی: {start:.2f} تا {end:.2f} ثانیه\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
         + (f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%  (/musicvol 80 برای تغییر)\n"
            if data["mode"] in {"replace", "mix"} else "")
@@ -211,7 +181,7 @@ async def _show_summary(message: Message, state: FSMContext):
 
 async def _refresh_summary_if_ready(message: Message, state: FSMContext):
     data = await state.get_data()
-    if data.get("mode") and data.get("trim_end_ms") is not None:
+    if data.get("mode") and data.get("audio_duration_ms") is not None:
         await _show_summary(message, state)
 
 
@@ -372,79 +342,7 @@ async def choose_mode(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(mode=mode)
     await callback.message.edit_text("حالت انتخاب شد.")
-    await _ask_trim(callback.message, state)
-    await callback.answer()
-
-
-@router.message(ProjectFlow.trim_start)
-async def receive_trim_start(message: Message, state: FSMContext):
-    try:
-        start_ms = parse_timestamp(message.text or "")
-        data = await state.get_data()
-        if start_ms >= data["audio_duration_ms"]:
-            raise ValueError("زمان شروع باید از مدت موسیقی کمتر باشد.")
-        await state.update_data(trim_start_ms=start_ms)
-        await state.set_state(ProjectFlow.trim_end)
-        await message.answer(
-            f"شروع: <code>{start_ms/1000:.2f}</code> ثانیه. حالا زمان پایان را وارد کن.\n"
-            f"مدت فایل: <code>{data['audio_duration_ms']/1000:.2f}</code> ثانیه"
-        )
-    except ValueError as exc:
-        await message.answer(f"زمان شروع معتبر نیست: {exc}")
-
-
-@router.message(ProjectFlow.trim_end)
-async def receive_trim_end(message: Message, state: FSMContext):
-    try:
-        end_ms = parse_timestamp(message.text or "")
-        data = await state.get_data()
-        start_ms = data["trim_start_ms"]
-        validate_trim(start_ms, end_ms, data["audio_duration_ms"])
-        await state.update_data(trim_end_ms=end_ms)
-        await _show_trim_panel(message, state)
-    except ValueError as exc:
-        await message.answer(f"زمان پایان معتبر نیست: {exc}")
-
-
-@router.callback_query(F.data.startswith("trim_"))
-async def adjust_trim(callback: CallbackQuery, state: FSMContext):
-    data = await state.get_data()
-    start_ms = int(data.get("trim_start_ms", 0))
-    end_ms = int(data.get("trim_end_ms", 0))
-    audio_ms = int(data.get("audio_duration_ms", 0))
-    action = callback.data
-    active = data.get("trim_active", "start")
-    if action == "trim_select_start":
-        active = "start"
-    elif action == "trim_select_end":
-        active = "end"
-    elif action.startswith("trim_") and action not in {"trim_confirm"}:
-        delta = {"trim_minus_100": -100, "trim_plus_100": 100,
-                 "trim_minus_1000": -1000, "trim_plus_1000": 1000}.get(action)
-        if delta is not None:
-            if active == "start":
-                start_ms = max(0, min(start_ms + delta, end_ms - 100))
-            else:
-                end_ms = max(start_ms + 100, min(end_ms + delta, audio_ms))
-    elif action == "trim_confirm":
-        try:
-            validate_trim(start_ms, end_ms, audio_ms)
-        except ValueError as exc:
-            await callback.answer(str(exc), show_alert=True)
-            return
-        await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms)
-        await callback.message.edit_text("بازه برش ثبت شد.")
-        await callback.answer()
-        await _after_trim(callback.message, state)
-        return
-    await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms, trim_active=active)
-    await callback.message.edit_text(
-        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
-        "نقطه شروع یا پایان را انتخاب کن؛ دکمه‌های تغییر زمان با دقت ۰٫۱ ثانیه و ۱ ثانیه عمل می‌کنند.\n\n"
-        f"شروع: <code>{start_ms/1000:.2f}</code> ثانیه\n"
-        f"پایان: <code>{end_ms/1000:.2f}</code> ثانیه",
-        reply_markup=trim_adjust_keyboard(start_ms, end_ms, active),
-    )
+    await _after_audio_selection(callback.message, state)
     await callback.answer()
 
 
@@ -465,13 +363,6 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-
-
-@router.callback_query(F.data == "edit_trim")
-async def edit_trim(callback: CallbackQuery, state: FSMContext):
-    await state.update_data(trim_active="start")
-    await callback.answer()
-    await _show_trim_panel(callback.message, state, "start")
 
 
 @router.callback_query(F.data == "cancel_project")
@@ -500,7 +391,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         mode=data["mode"], visual_is_gif=data["visual_is_gif"],
         visual_duration_ms=visual_info["duration_ms"],
         audio_duration_ms=data["audio_duration_ms"],
-        trim_start_ms=data["trim_start_ms"], trim_end_ms=data["trim_end_ms"],
+        trim_start_ms=0, trim_end_ms=data["audio_duration_ms"],
         sync_mode=data.get("sync_mode", "once"),
         music_volume=float(data.get("music_volume", 1)),
         original_volume=float(data.get("original_volume", 1)),
@@ -514,7 +405,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await status.edit_text("در حال آماده‌سازی دستور پردازش…")
         command = build_render_command(settings)
         duration_ms = (
-            data["trim_end_ms"] - data["trim_start_ms"]
+            data["audio_duration_ms"]
             if data.get("sync_mode") == "repeat_visual"
             else visual_info["duration_ms"]
         )
