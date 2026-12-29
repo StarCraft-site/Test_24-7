@@ -1,7 +1,7 @@
 import os
 import telebot
 
-TOKEN = os.environ["9104231472:AAFLG9h22Jem7zq9kfh0T2w6sdLz5ATi8Us"]
+TOKEN = os.environ["BOT_TOKEN"]
 
 bot = telebot.TeleBot(TOKEN)
 
