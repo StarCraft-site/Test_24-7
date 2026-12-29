@@ -1,0 +1,37 @@
+name: Restart bot session
+on:
+  workflow_run:
+    workflows: ["Run bot (manual session)"]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  restart:
+    if: github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch next bot session after an actual bot run
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runId = context.payload.workflow_run.id;
+            const { data } = await github.rest.actions.listJobsForWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId
+            });
+            const botJob = data.jobs.find(job => job.name === "bot");
+            const botStep = botJob?.steps.find(step => step.name === "Run bot session");
+            if (!botStep || !["success", "failure"].includes(botStep.conclusion)) {
+              core.info("Bot session did not reach its run step; automatic restart skipped.");
+              return;
+            }
+            core.info("Bot session ended; dispatching the next session.");
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "run-bot.yml",
+              ref: "main",
+              inputs: { session_minutes: "330" }
+            });
