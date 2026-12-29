@@ -1,23 +1,29 @@
-name: Validate bot
+name: Validate media studio
 on:
   push:
-    branches: [main]
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  validate:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           ffmpeg -version
           ffprobe -version
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
-      - name: Check Python syntax
-        run: python -m py_compile main.py
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Compile Python
+        run: python -m py_compile main.py app/*.py app/media/*.py
+      - name: Run tests
+        run: pytest -q
