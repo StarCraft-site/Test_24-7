@@ -125,3 +125,39 @@ def test_extracts_audio_from_second_video(tmp_path):
         assert info.audio_duration_ms > 1000
 
     asyncio.run(scenario())
+
+
+def test_ffmpeg_mixes_original_video_audio_with_music(tmp_path):
+    async def scenario():
+        visual = tmp_path / "video-with-sound.mp4"
+        music = tmp_path / "separate-music.m4a"
+        await _run([
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10",
+            "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000",
+            "-t", "1.5", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(visual),
+        ])
+        await _run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "sine=frequency=880:sample_rate=48000", "-t", "1.5", "-c:a", "aac", str(music),
+        ])
+        visual_info = await probe_media(visual)
+        music_info = await probe_media(music)
+        output = tmp_path / "mixed.mp4"
+        settings = RenderSettings(
+            visual=visual, audio=music, output=output, mode="mix",
+            visual_is_gif=False, visual_duration_ms=visual_info.video_duration_ms,
+            audio_duration_ms=music_info.audio_duration_ms, trim_start_ms=0,
+            trim_end_ms=music_info.audio_duration_ms, sync_mode="once",
+            original_has_audio=True,
+        )
+        await run_ffmpeg(
+            build_render_command(settings), duration_ms=visual_info.video_duration_ms,
+            stderr_path=tmp_path / "mix-ffmpeg.log",
+        )
+        result = await probe_media(output)
+        assert result.has_video is True
+        assert result.has_audio is True
+
+    asyncio.run(scenario())
