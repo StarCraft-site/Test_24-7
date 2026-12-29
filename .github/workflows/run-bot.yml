@@ -1,11 +1,22 @@
 name: Run bot (manual session)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'main.py'
+      - 'requirements.txt'
+      - '.github/workflows/run-bot.yml'
+      - '.github/workflows/restart-bot.yml'
   workflow_dispatch:
     inputs:
       session_minutes:
-        description: 'Session length (1–330 minutes; not 24/7 hosting)'
+        description: 'Session length (1–330 minutes)'
         required: true
         default: '330'
+concurrency:
+  group: telegram-bot-singleton
+  cancel-in-progress: false
 jobs:
   bot:
     runs-on: ubuntu-latest
@@ -24,7 +35,7 @@ jobs:
       - name: Validate session length and secret
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          SESSION_MINUTES: ${{ inputs.session_minutes }}
+          SESSION_MINUTES: ${{ inputs.session_minutes || '330' }}
         run: |
           test -n "$BOT_TOKEN"
           case "$SESSION_MINUTES" in ''|*[!0-9]*) echo "Invalid session length"; exit 1 ;; esac
@@ -36,5 +47,13 @@ jobs:
           MAX_FILE_MB: '20'
           MAX_SECONDS: '900'
           MAX_OUTPUT_MB: '49'
-          SESSION_MINUTES: ${{ inputs.session_minutes }}
-        run: timeout --signal=INT "${SESSION_MINUTES}m" python main.py
+          SESSION_MINUTES: ${{ inputs.session_minutes || '330' }}
+        run: |
+          set +e
+          timeout --signal=INT --kill-after=30s "${SESSION_MINUTES}m" python main.py
+          status=$?
+          if [ "$status" -eq 124 ]; then
+            echo "Planned session limit reached; next session will be started automatically."
+            exit 0
+          fi
+          exit "$status"
