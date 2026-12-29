@@ -29,7 +29,7 @@ def _rain_video_filter(kind: str, intensity: int) -> str:
         x = f"mod({seed * 97}+t*{0.12 + (seed % 5) * 0.025:.3f},{'iw'})"
         y = f"mod({seed * 53}+t*{speed + seed % 4},{'ih'})"
         filters.append(
-            f"drawbox=x={x}:y={y}:w={width}:h={height}:"
+            f"drawbox=x='{x}':y='{y}':w={width}:h={height}:"
             f"color=white@{opacity:.3f}:t=fill"
         )
     if kind == "cinematic":
