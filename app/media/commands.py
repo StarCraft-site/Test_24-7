@@ -83,7 +83,7 @@ def build_render_command(settings: RenderSettings) -> list[str]:
     if settings.mode == "mix":
         graph.append(f"[0:a]volume={settings.original_volume:g}[original]")
         audio_labels.append("[original]")
-    elif settings.mode == "keep" and settings.original_has_audio:
+    elif settings.mode == "keep" and settings.original_has_audio and settings.rain_audio:
         graph.append("[0:a]anull[original]")
         audio_labels.append("[original]")
     if settings.rain_audio:
