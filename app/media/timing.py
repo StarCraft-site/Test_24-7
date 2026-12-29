@@ -1,43 +1,40 @@
 import re
 
 
-_TIME = re.compile(r"^(?:(\d{1,3}):)?(?:(\d{1,2}):)?(\d{1,2})(?:\.(\d{1,2}))?$")
+_SECONDS = re.compile(r"^\d+(?:\.\d{1,2})?$")
+
+
+def _parse_seconds(value: str) -> int:
+    if not _SECONDS.fullmatch(value):
+        raise ValueError("بخش ثانیه باید عددی با حداکثر دو رقم اعشار باشد.")
+    whole, dot, fraction = value.partition(".")
+    return int(whole) * 1000 + int((fraction + "00")[:2]) * 10
 
 
 def parse_timestamp(value: str) -> int:
     """Parse seconds, MM:SS.xx, or HH:MM:SS.xx into integer milliseconds."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("زمان خالی است.")
-    value = value.strip()
-    parts = value.split(":")
-    if len(parts) > 3 or any(not p for p in parts):
+    parts = value.strip().split(":")
+    if len(parts) > 3 or any(not part for part in parts):
         raise ValueError("فرمت زمان معتبر نیست.")
     try:
         if len(parts) == 1:
-            seconds = float(parts[0])
-            if seconds < 0:
-                raise ValueError
-            # Keep the accepted precision explicit: at most hundredths.
-            if "." in parts[0] and len(parts[0].split(".", 1)[1]) > 2:
-                raise ValueError
-            return round(seconds * 1000)
+            return _parse_seconds(parts[0])
         if len(parts) == 2:
-            minutes = int(parts[0])
-            sec_part = parts[1]
-            seconds = float(sec_part)
-            if minutes < 0 or not 0 <= seconds < 60:
+            if not parts[0].isdigit():
                 raise ValueError
-            if "." in sec_part and len(sec_part.split(".", 1)[1]) > 2:
+            seconds_ms = _parse_seconds(parts[1])
+            if seconds_ms >= 60_000:
                 raise ValueError
-            return (minutes * 60 * 1000) + round(seconds * 1000)
-        hours, minutes = int(parts[0]), int(parts[1])
-        sec_part = parts[2]
-        seconds = float(sec_part)
-        if hours < 0 or not 0 <= minutes < 60 or not 0 <= seconds < 60:
+            return int(parts[0]) * 60_000 + seconds_ms
+        if not parts[0].isdigit() or not parts[1].isdigit():
             raise ValueError
-        if "." in sec_part and len(sec_part.split(".", 1)[1]) > 2:
+        seconds_ms = _parse_seconds(parts[2])
+        minutes = int(parts[1])
+        if minutes >= 60 or seconds_ms >= 60_000:
             raise ValueError
-        return ((hours * 3600 + minutes * 60) * 1000) + round(seconds * 1000)
+        return (int(parts[0]) * 3600 + minutes * 60) * 1000 + seconds_ms
     except (ValueError, OverflowError):
         raise ValueError("زمان نامعتبر است؛ نمونه: 00:12.35 یا 01:02:03.45")
 
