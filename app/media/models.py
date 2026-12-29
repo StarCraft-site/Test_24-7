@@ -6,6 +6,8 @@ from pathlib import Path
 class MediaInfo:
     path: Path
     duration_ms: int
+    video_duration_ms: int
+    audio_duration_ms: int
     has_video: bool
     has_audio: bool
     format_name: str
