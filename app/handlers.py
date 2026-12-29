@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
-from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard
+from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard, trim_adjust_keyboard
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
@@ -120,12 +120,24 @@ async def _stop_active(uid: int):
 
 async def _ask_mode(message: Message, state: FSMContext):
     data = await state.get_data()
-    if data.get("visual_is_gif"):
+    if data.get("visual_is_gif") or not data.get("visual_info", {}).get("has_audio"):
         await state.update_data(mode="replace")
         await _ask_trim(message, state)
     else:
         await state.set_state(ProjectFlow.mode)
         await message.answer("صدای ویدئوی اصلی چطور مدیریت شود؟", reply_markup=mode_keyboard())
+
+
+async def _show_trim_panel(message: Message, state: FSMContext, active: str = "start"):
+    data = await state.get_data()
+    await state.set_state(ProjectFlow.trim_adjust)
+    await message.answer(
+        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
+        "نقطه شروع یا پایان را انتخاب کن و با دکمه‌ها زمان را با دقت ۰٫۱ ثانیه تغییر بده.\n\n"
+        f"شروع: <code>{data['trim_start_ms']/1000:.2f}</code> ثانیه\n"
+        f"پایان: <code>{data['trim_end_ms']/1000:.2f}</code> ثانیه",
+        reply_markup=trim_adjust_keyboard(data["trim_start_ms"], data["trim_end_ms"], active),
+    )
 
 
 async def _ask_trim(message: Message, state: FSMContext):
@@ -174,8 +186,6 @@ async def _show_summary(message: Message, state: FSMContext):
     mode_labels = {
         "replace": "جایگزینی صدای اصلی با موسیقی",
         "mix": "میکس صدای اصلی و موسیقی",
-        "keep": "حفظ صدای اصلی",
-        "mute": "حذف صدای اصلی",
     }
     sync_labels = {
         "once": "بدون تکرار",
@@ -187,12 +197,14 @@ async def _show_summary(message: Message, state: FSMContext):
     await message.answer(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
+        f"تشخیص صدا: {'صدای ویدئو موجود است' if data.get('visual_info', {}).get('has_audio') else 'ویدئو صدای اصلی ندارد'}\n"
         f"برش موسیقی: {start:.2f} تا {end:.2f} ثانیه\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
-        f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%\n"
-        f"بلندی صدای اصلی: {data.get('original_volume', 1.0)*100:.0f}%\n"
-        f"محو ابتدا/انتها: {data.get('fade_in_ms', 0)/1000:g}s / {data.get('fade_out_ms', 0)/1000:g}s\n\n"
-        "برای ساخت خروجی تأیید کن.",
+        + (f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%  (/musicvol 80 برای تغییر)\n"
+           if data["mode"] in {"replace", "mix"} else "")
+        + (f"بلندی صدای ویدئو: {data.get('original_volume', 1.0)*100:.0f}%  (/videovol 80 برای تغییر)\n"
+           if data["mode"] == "mix" and data.get("visual_info", {}).get("has_audio") else "")
+        + "\nبرای ساخت خروجی تأیید کن.",
         reply_markup=confirm_keyboard(),
     )
 
@@ -244,30 +256,27 @@ async def music_volume(message: Message, state: FSMContext):
 async def original_volume(message: Message, state: FSMContext):
     try:
         value = int(message.text.split(maxsplit=1)[1])
-        if not 0 <= value <= 200:
+        data = await state.get_data()
+        if not 0 <= value <= 200 or not data.get("visual_info", {}).get("has_audio"):
             raise ValueError
         await state.update_data(original_volume=value / 100)
         await message.answer(f"بلندی صدای اصلی روی {value}% تنظیم شد.")
         await _refresh_summary_if_ready(message, state)
     except (ValueError, IndexError):
-        await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰)")
-
-
-@router.message(Command("fade"))
-async def fade(message: Message, state: FSMContext):
-    try:
-        fade_in, fade_out = map(float, message.text.split()[1:3])
-        if not 0 <= fade_in <= 30 or not 0 <= fade_out <= 30:
-            raise ValueError
-        await state.update_data(fade_in_ms=round(fade_in*1000), fade_out_ms=round(fade_out*1000))
-        await message.answer(f"محو ابتدا: {fade_in:g} ثانیه | محو انتها: {fade_out:g} ثانیه")
-        await _refresh_summary_if_ready(message, state)
-    except (ValueError, IndexError):
-        await message.answer("فرمت: <code>/fade 1.5 2</code> (ثانیه؛ هرکدام از ۰ تا ۳۰)")
+        await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰؛ فقط وقتی ویدئوی اصلی صدا دارد)")
 
 
 @router.message(ProjectFlow.visual)
 async def receive_visual(message: Message, state: FSMContext, config: Config):
+    if message.audio or message.voice:
+        await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+        return
+    if message.document:
+        filename = (message.document.file_name or "").lower()
+        mime = (message.document.mime_type or "").lower()
+        if Path(filename).suffix in {".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac"} or mime.startswith("audio/"):
+            await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+            return
     folder = Path(tempfile.mkdtemp(prefix="media_studio_"))
     try:
         path, name, mime = await _download(message, folder / "visual", config)
@@ -281,7 +290,7 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
             workspace=str(folder), visual=str(path), visual_name=name,
             visual_is_gif=_is_gif(message, name, mime),
             visual_info={"duration_ms": visual_duration_ms, "has_audio": info.has_audio},
-            music_volume=1.0, original_volume=1.0, fade_in_ms=0, fade_out_ms=0,
+            music_volume=1.0, original_volume=1.0,
         )
         await state.set_state(ProjectFlow.audio_source)
         await message.answer("ویدئو/GIF دریافت شد. منبع صدا را انتخاب کن:", reply_markup=audio_source_keyboard())
@@ -354,7 +363,7 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
 @router.callback_query(F.data.startswith("mode_"))
 async def choose_mode(callback: CallbackQuery, state: FSMContext):
     mode = callback.data[5:]
-    if mode not in {"replace", "mix", "keep", "mute"}:
+    if mode not in {"replace", "mix"}:
         await callback.answer("حالت نامعتبر است.", show_alert=True)
         return
     data = await state.get_data()
@@ -392,9 +401,51 @@ async def receive_trim_end(message: Message, state: FSMContext):
         start_ms = data["trim_start_ms"]
         validate_trim(start_ms, end_ms, data["audio_duration_ms"])
         await state.update_data(trim_end_ms=end_ms)
-        await _after_trim(message, state)
+        await _show_trim_panel(message, state)
     except ValueError as exc:
         await message.answer(f"زمان پایان معتبر نیست: {exc}")
+
+
+@router.callback_query(F.data.startswith("trim_"))
+async def adjust_trim(callback: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    start_ms = int(data.get("trim_start_ms", 0))
+    end_ms = int(data.get("trim_end_ms", 0))
+    audio_ms = int(data.get("audio_duration_ms", 0))
+    action = callback.data
+    active = data.get("trim_active", "start")
+    if action == "trim_select_start":
+        active = "start"
+    elif action == "trim_select_end":
+        active = "end"
+    elif action.startswith("trim_") and action not in {"trim_confirm"}:
+        delta = {"trim_minus_100": -100, "trim_plus_100": 100,
+                 "trim_minus_1000": -1000, "trim_plus_1000": 1000}.get(action)
+        if delta is not None:
+            if active == "start":
+                start_ms = max(0, min(start_ms + delta, end_ms - 100))
+            else:
+                end_ms = max(start_ms + 100, min(end_ms + delta, audio_ms))
+    elif action == "trim_confirm":
+        try:
+            validate_trim(start_ms, end_ms, audio_ms)
+        except ValueError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms)
+        await callback.message.edit_text("بازه برش ثبت شد.")
+        await callback.answer()
+        await _after_trim(callback.message, state)
+        return
+    await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms, trim_active=active)
+    await callback.message.edit_text(
+        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
+        "نقطه شروع یا پایان را انتخاب کن؛ دکمه‌های تغییر زمان با دقت ۰٫۱ ثانیه و ۱ ثانیه عمل می‌کنند.\n\n"
+        f"شروع: <code>{start_ms/1000:.2f}</code> ثانیه\n"
+        f"پایان: <code>{end_ms/1000:.2f}</code> ثانیه",
+        reply_markup=trim_adjust_keyboard(start_ms, end_ms, active),
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("sync_"))
@@ -418,11 +469,9 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "edit_trim")
 async def edit_trim(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_start)
-    await callback.message.edit_text(
-        "زمان شروع جدید را وارد کن. فرمت: <code>00:12.35</code> یا <code>01:02:03.45</code>."
-    )
+    await state.update_data(trim_active="start")
     await callback.answer()
+    await _show_trim_panel(callback.message, state, "start")
 
 
 @router.callback_query(F.data == "cancel_project")
@@ -455,8 +504,6 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         sync_mode=data.get("sync_mode", "once"),
         music_volume=float(data.get("music_volume", 1)),
         original_volume=float(data.get("original_volume", 1)),
-        fade_in_ms=int(data.get("fade_in_ms", 0)),
-        fade_out_ms=int(data.get("fade_out_ms", 0)),
         original_has_audio=visual_info["has_audio"],
     )
     status = callback.message
@@ -521,6 +568,6 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
 async def fallback(message: Message):
     await message.answer(
         "برای ساخت پروژه /start را بزن.\n"
-        "تنظیمات اختیاری: <code>/musicvol 80</code>، <code>/videovol 100</code>، "
-        "<code>/fade 1 2</code>، لغو: <code>/cancel</code>"
+        "تنظیم بلندی صدا: <code>/musicvol 80</code>، <code>/videovol 100</code>، "
+        "لغو: <code>/cancel</code>"
     )

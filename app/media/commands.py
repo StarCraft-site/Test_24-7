@@ -38,18 +38,6 @@ def build_render_command(settings: RenderSettings) -> list[str]:
         )
         if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
             music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
-        if settings.fade_in_ms > 0:
-            music += f",afade=t=in:st=0:d={_seconds(settings.fade_in_ms)}"
-        music_end_ms = (
-            duration_ms
-            if settings.sync_mode == "repeat_audio" or clip_ms >= settings.visual_duration_ms
-            else clip_ms
-        )
-        if settings.fade_out_ms > 0 and settings.fade_out_ms < music_end_ms:
-            music += (
-                f",afade=t=out:st={_seconds(music_end_ms-settings.fade_out_ms)}:"
-                f"d={_seconds(settings.fade_out_ms)}"
-            )
         music += "[music]"
         if settings.mode == "mix":
             graph = (

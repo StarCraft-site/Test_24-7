@@ -12,7 +12,7 @@ def settings(**overrides):
         output=Path("/tmp/out.mp4"), mode="replace", visual_is_gif=False,
         visual_duration_ms=10000, audio_duration_ms=4000,
         trim_start_ms=0, trim_end_ms=4000, sync_mode="repeat_audio",
-        music_volume=1.0, original_volume=1.0, fade_in_ms=0, fade_out_ms=0,
+        music_volume=1.0, original_volume=1.0,
         original_has_audio=True,
     )
     values.update(overrides)
@@ -45,17 +45,3 @@ def test_keep_mode_does_not_add_unused_music_filter_graph():
     assert "-map" in command
 
 
-def test_fade_out_uses_music_end_when_audio_is_not_repeated():
-    command = build_render_command(settings(
-        sync_mode="once", fade_out_ms=1000,
-    ))
-    graph = command[command.index("-filter_complex") + 1]
-    assert "afade=t=out:st=3.000:d=1.000" in graph
-
-
-def test_fade_out_uses_visual_end_when_audio_is_repeated():
-    command = build_render_command(settings(
-        sync_mode="repeat_audio", fade_out_ms=1000,
-    ))
-    graph = command[command.index("-filter_complex") + 1]
-    assert "afade=t=out:st=9.000:d=1.000" in graph
