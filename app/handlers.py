@@ -175,7 +175,9 @@ async def _show_summary(message: Message, state: FSMContext):
            if data["mode"] in {"replace", "mix"} else "")
         + (f"بلندی صدای ویدئو: {data.get('original_volume', 1.0)*100:.0f}%  (/videovol 80 برای تغییر)\n"
            if data["mode"] == "mix" and data.get("visual_info", {}).get("has_audio") else "")
-        + "\nبرای ساخت خروجی تأیید کن.",
+        + f"\nافکت بصری باران: {data.get('rain_visual_label', 'خاموش')} | شدت {data.get('rain_visual_intensity', 3)}"
+        + f"\nافکت صوتی باران: {data.get('rain_audio_label', 'خاموش')} | شدت {data.get('rain_audio_intensity', 3)}"
+        + "\n\nبرای ساخت خروجی تأیید کن.",
         reply_markup=confirm_keyboard(),
     )
 
@@ -393,7 +395,7 @@ async def open_rain_visual(callback: CallbackQuery):
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("rain_audio_"))
+@router.callback_query(F.data.in_({"rain_audio_off", "rain_audio_soft", "rain_audio_normal", "rain_audio_heavy", "rain_audio_torrential", "rain_audio_roof", "rain_audio_thunder"}))
 async def choose_rain_audio(callback: CallbackQuery, state: FSMContext):
     choice = callback.data.removeprefix("rain_audio_")
     if choice == "off":
@@ -409,7 +411,7 @@ async def choose_rain_audio(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("rain_visual_"))
+@router.callback_query(F.data.in_({"rain_visual_off", "rain_visual_soft", "rain_visual_normal", "rain_visual_heavy", "rain_visual_torrential", "rain_visual_cinematic"}))
 async def choose_rain_visual(callback: CallbackQuery, state: FSMContext):
     choice = callback.data.removeprefix("rain_visual_")
     if choice == "off":
