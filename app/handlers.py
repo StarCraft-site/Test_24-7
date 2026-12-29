@@ -81,6 +81,11 @@ def _workspace(data):
     return Path(path) if path else None
 
 
+def _project_complete(data: dict) -> bool:
+    required = ("visual", "audio", "trim_start_ms", "trim_end_ms", "mode")
+    return all(data.get(key) is not None for key in required)
+
+
 async def _cleanup(state: FSMContext, uid: int):
     data = await state.get_data()
     folder = _workspace(data)
@@ -411,7 +416,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await callback.answer("برای شما پردازش دیگری در حال اجراست.", show_alert=True)
         return
     data = await state.get_data()
-    if not all(data.get(k) for k in ("visual", "audio", "trim_start_ms", "trim_end_ms", "mode")):
+    if not _project_complete(data):
         await callback.answer("اطلاعات پروژه ناقص است؛ /start را بزن.", show_alert=True)
         return
     folder = _workspace(data)
