@@ -326,8 +326,8 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
         await message.answer("یک عملیات دیگر برای شما در حال اجراست؛ ابتدا /cancel را بزن.")
         return
     active_jobs[uid] = task
-    data = await state.get_data()
     try:
+        data = await state.get_data()
         path, name, _ = await _download(message, _workspace(data) / "source_video", config)
         info = await probe_media(path)
         if not info.has_video or not info.has_audio:
