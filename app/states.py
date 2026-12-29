@@ -9,3 +9,4 @@ class ProjectFlow(StatesGroup):
     mode = State()
     trim_start = State()
     trim_end = State()
+    trim_adjust = State()
