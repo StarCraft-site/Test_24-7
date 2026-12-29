@@ -61,42 +61,66 @@ def build_render_command(settings: RenderSettings) -> list[str]:
     repeat_visual = timeline == "audio" and settings.sync_mode == "repeat_visual"
     if repeat_visual or settings.visual_is_gif:
         args += ["-stream_loop", "-1"]
-    args += ["-i", str(settings.visual), "-i", str(settings.audio)]
+    args += ["-i", str(settings.visual)]
+    if settings.mode in {"replace", "mix"}:
+        args += ["-i", str(settings.audio)]
 
     rain_index = None
     if settings.rain_audio:
         color, _, _ = RAIN_AUDIO[settings.rain_audio]
-        rain_index = 2
+        rain_index = 2 if settings.mode in {"replace", "mix"} else 1
         args += ["-f", "lavfi", "-i",
                  f"anoisesrc=color={color}:sample_rate=48000:duration={_seconds(duration_ms)}"]
 
     graph = []
     audio_labels = []
-    music = f"[1:a]volume={settings.music_volume:g}"
-    if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
-        music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
-    graph.append(music + "[music]")
-    audio_labels.append("[music]")
+    if settings.mode in {"replace", "mix"}:
+        music = f"[1:a]volume={settings.music_volume:g}"
+        if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
+            music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
+        graph.append(music + "[music]")
+        audio_labels.append("[music]")
     if settings.mode == "mix":
         graph.append(f"[0:a]volume={settings.original_volume:g}[original]")
+        audio_labels.append("[original]")
+    elif settings.mode == "keep" and settings.original_has_audio:
+        graph.append("[0:a]anull[original]")
         audio_labels.append("[original]")
     if settings.rain_audio:
         _, filters, base_volume = RAIN_AUDIO[settings.rain_audio]
         gain = base_volume * settings.rain_audio_intensity / 3
         graph.append(f"[{rain_index}:a]{filters},volume={gain:.4f},atrim=duration={_seconds(duration_ms)},asetpts=PTS-STARTPTS[rain]")
         audio_labels.append("[rain]")
-    graph.append("".join(audio_labels) +
-                 f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,"
-                 "alimiter=limit=0.95[aout]")
 
-    args += ["-filter_complex", ";".join(graph), "-map", "0:v:0", "-map", "[aout]"]
+    if len(audio_labels) > 1:
+        graph.append("".join(audio_labels) +
+                     f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,"
+                     "alimiter=limit=0.95[aout]")
+        audio_map = "[aout]"
+    elif audio_labels:
+        audio_map = audio_labels[0]
+    else:
+        audio_map = None
+
+    if graph:
+        args += ["-filter_complex", ";".join(graph)]
+    args += ["-map", "0:v:0"]
+    if audio_map:
+        args += ["-map", audio_map]
+    elif settings.mode == "keep":
+        args += ["-map", "0:a:0?"]
+    else:
+        args += ["-an"]
+
     vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
     if settings.rain_visual:
         vf += "," + _rain_video_filter(settings.rain_visual, settings.rain_visual_intensity)
     args += [
         "-vf", vf, "-t", _seconds(duration_ms),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-        "-movflags", "+faststart", str(settings.output),
+        "-pix_fmt", "yuv420p",
     ]
+    if audio_map or settings.mode == "keep":
+        args += ["-c:a", "aac", "-b:a", "160k"]
+    args += ["-movflags", "+faststart", str(settings.output)]
     return args
