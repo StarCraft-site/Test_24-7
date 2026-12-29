@@ -197,6 +197,7 @@ async def _show_summary(message: Message, state: FSMContext):
     await message.answer(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
+        f"تشخیص صدا: {'صدای ویدئو موجود است' if data.get('visual_info', {}).get('has_audio') else 'ویدئو صدای اصلی ندارد'}\n"
         f"برش موسیقی: {start:.2f} تا {end:.2f} ثانیه\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
         + (f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%  (/musicvol 80 برای تغییر)\n"
@@ -255,13 +256,14 @@ async def music_volume(message: Message, state: FSMContext):
 async def original_volume(message: Message, state: FSMContext):
     try:
         value = int(message.text.split(maxsplit=1)[1])
-        if not 0 <= value <= 200:
+        data = await state.get_data()
+        if not 0 <= value <= 200 or not data.get("visual_info", {}).get("has_audio"):
             raise ValueError
         await state.update_data(original_volume=value / 100)
         await message.answer(f"بلندی صدای اصلی روی {value}% تنظیم شد.")
         await _refresh_summary_if_ready(message, state)
     except (ValueError, IndexError):
-        await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰)")
+        await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰؛ فقط وقتی ویدئوی اصلی صدا دارد)")
 
 
 @router.message(ProjectFlow.visual)
