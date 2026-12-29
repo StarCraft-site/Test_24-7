@@ -137,6 +137,7 @@ async def _after_trim(message: Message, state: FSMContext):
             ),
         )
     elif clip_ms > visual_ms:
+        await state.set_state(ProjectFlow.audio_source)
         await message.answer(
             "ویدئو/GIF از موسیقی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا موسیقی تمام شود.\n"
             "این تنظیم مستقل از برش موسیقی است.",
