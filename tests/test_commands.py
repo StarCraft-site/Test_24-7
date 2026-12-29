@@ -21,7 +21,7 @@ def settings(**overrides):
 
 def test_repeat_audio_loops_trimmed_audio_to_visual_duration():
     command = build_render_command(settings())
-    assert "aloop=loop=-1:size=192000" in command
+    assert any("aloop=loop=-1:size=192000" in part for part in command)
     assert command[command.index("-t") + 1] == "10.000"
 
 
