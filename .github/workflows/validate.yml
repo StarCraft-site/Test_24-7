@@ -25,5 +25,7 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Compile Python
         run: python -m py_compile main.py app/*.py app/media/*.py
+      - name: Import application modules
+        run: python -c "import main; import app.handlers"
       - name: Run tests
         run: python -m pytest -q
