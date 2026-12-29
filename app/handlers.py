@@ -460,11 +460,11 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         original_has_audio=visual_info["has_audio"],
     )
     status = callback.message
-    await callback.answer()
-    await status.edit_text("در حال آماده‌سازی دستور پردازش…")
     current_task = asyncio.current_task()
     active_jobs[uid] = current_task
     try:
+        await callback.answer()
+        await status.edit_text("در حال آماده‌سازی دستور پردازش…")
         command = build_render_command(settings)
         duration_ms = (
             data["trim_end_ms"] - data["trim_start_ms"]
