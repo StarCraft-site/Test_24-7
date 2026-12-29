@@ -43,3 +43,19 @@ def test_keep_mode_does_not_add_unused_music_filter_graph():
     command = build_render_command(settings(mode="keep"))
     assert "-filter_complex" not in command
     assert "-map" in command
+
+
+def test_fade_out_uses_music_end_when_audio_is_not_repeated():
+    command = build_render_command(settings(
+        sync_mode="once", fade_out_ms=1000,
+    ))
+    graph = command[command.index("-filter_complex") + 1]
+    assert "afade=t=out:st=3.000:d=1.000" in graph
+
+
+def test_fade_out_uses_visual_end_when_audio_is_repeated():
+    command = build_render_command(settings(
+        sync_mode="repeat_audio", fade_out_ms=1000,
+    ))
+    graph = command[command.index("-filter_complex") + 1]
+    assert "afade=t=out:st=9.000:d=1.000" in graph
