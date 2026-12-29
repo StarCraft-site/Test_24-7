@@ -38,3 +38,17 @@ def test_probe_rejects_media_with_no_duration_information(tmp_path, monkeypatch)
     }, monkeypatch)
     with pytest.raises(ValueError, match="مدت فایل"):
         asyncio.run(probe_media(tmp_path / "empty.mp3"))
+
+
+def test_probe_keeps_video_and_audio_durations_separate(tmp_path, monkeypatch):
+    fake_ffprobe(tmp_path, {
+        "format": {"duration": "5.0"},
+        "streams": [
+            {"codec_type": "video", "duration": "2.0"},
+            {"codec_type": "audio", "duration": "5.0"},
+        ],
+    }, monkeypatch)
+    info = asyncio.run(probe_media(tmp_path / "with-long-audio.mp4"))
+    assert info.duration_ms == 5000
+    assert info.video_duration_ms == 2000
+    assert info.audio_duration_ms == 5000
