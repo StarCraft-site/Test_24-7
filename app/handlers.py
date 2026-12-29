@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
-from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard
+from app.keyboards import audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard, trim_adjust_keyboard
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
@@ -120,12 +120,24 @@ async def _stop_active(uid: int):
 
 async def _ask_mode(message: Message, state: FSMContext):
     data = await state.get_data()
-    if data.get("visual_is_gif"):
+    if data.get("visual_is_gif") or not data.get("visual_info", {}).get("has_audio"):
         await state.update_data(mode="replace")
         await _ask_trim(message, state)
     else:
         await state.set_state(ProjectFlow.mode)
         await message.answer("صدای ویدئوی اصلی چطور مدیریت شود؟", reply_markup=mode_keyboard())
+
+
+async def _show_trim_panel(message: Message, state: FSMContext, active: str = "start"):
+    data = await state.get_data()
+    await state.set_state(ProjectFlow.trim_adjust)
+    await message.answer(
+        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
+        "نقطه شروع یا پایان را انتخاب کن و با دکمه‌ها زمان را با دقت ۰٫۱ ثانیه تغییر بده.\n\n"
+        f"شروع: <code>{data['trim_start_ms']/1000:.2f}</code> ثانیه\n"
+        f"پایان: <code>{data['trim_end_ms']/1000:.2f}</code> ثانیه",
+        reply_markup=trim_adjust_keyboard(data["trim_start_ms"], data["trim_end_ms"], active),
+    )
 
 
 async def _ask_trim(message: Message, state: FSMContext):
