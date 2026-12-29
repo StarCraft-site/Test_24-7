@@ -22,19 +22,7 @@ def mode_keyboard():
     )
 
 
-def trim_adjust_keyboard(start_ms: int, end_ms: int, active: str = "start"):
-    return keyboard(
-        [(f"▶ شروع: {start_ms/1000:.2f}s" + (" ✓" if active == "start" else ""), "trim_select_start"),
-         (f"■ پایان: {end_ms/1000:.2f}s" + (" ✓" if active == "end" else ""), "trim_select_end")],
-        [("-1s", "trim_minus_1000"), ("-0.1s", "trim_minus_100"),
-         ("+0.1s", "trim_plus_100"), ("+1s", "trim_plus_1000")],
-        [("ثبت بازه", "trim_confirm")],
-        [("لغو پروژه", "cancel_project")],
-    )
-
-
 def confirm_keyboard():
     return keyboard(
         [("ساخت خروجی", "render"), ("لغو پروژه", "cancel_project")],
-        [("ویرایش زمان برش", "edit_trim")],
     )
