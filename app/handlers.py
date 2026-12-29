@@ -177,6 +177,12 @@ async def _show_summary(message: Message, state: FSMContext):
     )
 
 
+async def _refresh_summary_if_ready(message: Message, state: FSMContext):
+    data = await state.get_data()
+    if data.get("mode") and data.get("trim_end_ms") is not None:
+        await _show_summary(message, state)
+
+
 @router.message(CommandStart())
 async def start(message: Message, state: FSMContext, config: Config):
     await _stop_active(message.from_user.id)
@@ -209,6 +215,7 @@ async def music_volume(message: Message, state: FSMContext):
             raise ValueError
         await state.update_data(music_volume=value / 100)
         await message.answer(f"بلندی موسیقی روی {value}% تنظیم شد.")
+        await _refresh_summary_if_ready(message, state)
     except (ValueError, IndexError):
         await message.answer("فرمت: <code>/musicvol 80</code> (از ۰ تا ۲۰۰)")
 
@@ -221,6 +228,7 @@ async def original_volume(message: Message, state: FSMContext):
             raise ValueError
         await state.update_data(original_volume=value / 100)
         await message.answer(f"بلندی صدای اصلی روی {value}% تنظیم شد.")
+        await _refresh_summary_if_ready(message, state)
     except (ValueError, IndexError):
         await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰)")
 
@@ -233,6 +241,7 @@ async def fade(message: Message, state: FSMContext):
             raise ValueError
         await state.update_data(fade_in_ms=round(fade_in*1000), fade_out_ms=round(fade_out*1000))
         await message.answer(f"محو ابتدا: {fade_in:g} ثانیه | محو انتها: {fade_out:g} ثانیه")
+        await _refresh_summary_if_ready(message, state)
     except (ValueError, IndexError):
         await message.answer("فرمت: <code>/fade 1.5 2</code> (ثانیه؛ هرکدام از ۰ تا ۳۰)")
 
