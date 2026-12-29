@@ -45,3 +45,28 @@ def test_keep_mode_does_not_add_unused_music_filter_graph():
     assert "-map" in command
 
 
+
+def test_visual_rain_adds_overlay_filter_without_changing_input_video():
+    command = build_render_command(settings(rain_visual="heavy", rain_visual_intensity=4))
+    vf = command[command.index("-vf") + 1]
+    assert "geq=" in vf
+    assert "T*" in vf
+
+
+def test_rain_audio_is_mixed_as_independent_third_layer():
+    command = build_render_command(settings(rain_audio="roof", rain_audio_intensity=2))
+    graph = command[command.index("-filter_complex") + 1]
+    assert any("anoisesrc" in part for part in command)
+    assert "[2:a]" in graph
+    assert "amix=inputs=2" in graph
+
+
+def test_cinematic_rain_is_independent_from_audio_rain():
+    command = build_render_command(settings(
+        rain_visual="cinematic", rain_visual_intensity=5,
+        rain_audio="soft", rain_audio_intensity=1,
+    ))
+    vf = command[command.index("-vf") + 1]
+    graph = command[command.index("-filter_complex") + 1]
+    assert "vignette" in vf
+    assert "volume=0.0333" in graph
