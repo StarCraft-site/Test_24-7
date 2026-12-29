@@ -404,6 +404,48 @@ async def receive_trim_end(message: Message, state: FSMContext):
         await message.answer(f"زمان پایان معتبر نیست: {exc}")
 
 
+@router.callback_query(F.data.startswith("trim_"))
+async def adjust_trim(callback: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    start_ms = int(data.get("trim_start_ms", 0))
+    end_ms = int(data.get("trim_end_ms", 0))
+    audio_ms = int(data.get("audio_duration_ms", 0))
+    action = callback.data
+    active = data.get("trim_active", "start")
+    if action == "trim_select_start":
+        active = "start"
+    elif action == "trim_select_end":
+        active = "end"
+    elif action.startswith("trim_") and action not in {"trim_confirm"}:
+        delta = {"trim_minus_100": -100, "trim_plus_100": 100,
+                 "trim_minus_1000": -1000, "trim_plus_1000": 1000}.get(action)
+        if delta is not None:
+            if active == "start":
+                start_ms = max(0, min(start_ms + delta, end_ms - 100))
+            else:
+                end_ms = max(start_ms + 100, min(end_ms + delta, audio_ms))
+    elif action == "trim_confirm":
+        try:
+            validate_trim(start_ms, end_ms, audio_ms)
+        except ValueError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms)
+        await callback.message.edit_text("بازه برش ثبت شد.")
+        await callback.answer()
+        await _after_trim(callback.message, state)
+        return
+    await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms, trim_active=active)
+    await callback.message.edit_text(
+        "🎯 <b>تنظیم دقیق برش موسیقی</b>\n"
+        "نقطه شروع یا پایان را انتخاب کن؛ دکمه‌های تغییر زمان با دقت ۰٫۱ ثانیه و ۱ ثانیه عمل می‌کنند.\n\n"
+        f"شروع: <code>{start_ms/1000:.2f}</code> ثانیه\n"
+        f"پایان: <code>{end_ms/1000:.2f}</code> ثانیه",
+        reply_markup=trim_adjust_keyboard(start_ms, end_ms, active),
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("sync_"))
 async def choose_sync(callback: CallbackQuery, state: FSMContext):
     mapping = {
@@ -425,11 +467,9 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "edit_trim")
 async def edit_trim(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_start)
-    await callback.message.edit_text(
-        "زمان شروع جدید را وارد کن. فرمت: <code>00:12.35</code> یا <code>01:02:03.45</code>."
-    )
+    await state.update_data(trim_active="start")
     await callback.answer()
+    await _show_trim_panel(callback.message, state, "start")
 
 
 @router.callback_query(F.data == "cancel_project")
