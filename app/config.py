@@ -8,7 +8,6 @@ class Config:
     max_file_mb: int = int(os.getenv("MAX_FILE_MB", "20"))
     max_seconds: int = int(os.getenv("MAX_SECONDS", "900"))
     max_output_mb: int = int(os.getenv("MAX_OUTPUT_MB", "49"))
-    output_crf: int = int(os.getenv("OUTPUT_CRF", "23"))
 
     @classmethod
     def from_env(cls):
