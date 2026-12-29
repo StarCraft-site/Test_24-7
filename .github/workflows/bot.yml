@@ -2,15 +2,14 @@ name: Telegram Bot 24-7
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
 
   workflow_dispatch:
 
-  schedule:
-    - cron: "17 0,4,8,12,16,20 * * *"
-
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: telegram-bot
@@ -19,15 +18,14 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-
-    timeout-minutes: 235
+    timeout-minutes: 355
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
@@ -39,4 +37,6 @@ jobs:
       - name: Run Telegram Bot
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: python runner.py
