@@ -89,6 +89,16 @@ async def _cleanup(state: FSMContext, uid: int):
     active_jobs.pop(uid, None)
 
 
+async def _stop_active(uid: int):
+    task = active_jobs.get(uid)
+    if task and task is not asyncio.current_task():
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 async def _ask_mode(message: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("visual_is_gif"):
@@ -169,6 +179,7 @@ async def _show_summary(message: Message, state: FSMContext):
 
 @router.message(CommandStart())
 async def start(message: Message, state: FSMContext, config: Config):
+    await _stop_active(message.from_user.id)
     old = await state.get_data()
     folder = _workspace(old)
     if folder:
@@ -185,9 +196,7 @@ async def start(message: Message, state: FSMContext, config: Config):
 @router.message(Command("cancel"))
 async def cancel(message: Message, state: FSMContext):
     uid = message.from_user.id
-    task = active_jobs.get(uid)
-    if task and task is not asyncio.current_task():
-        task.cancel()
+    await _stop_active(uid)
     await _cleanup(state, uid)
     await message.answer("پروژه یا پردازش لغو شد و فایل‌های موقت پاک شدند. برای شروع دوباره /start را بزن.")
 
@@ -365,6 +374,7 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "cancel_project")
 async def cancel_project(callback: CallbackQuery, state: FSMContext):
+    await _stop_active(callback.from_user.id)
     await _cleanup(state, callback.from_user.id)
     await callback.message.edit_text("پروژه لغو شد و فایل‌های موقت پاک شدند.")
     await callback.answer()
@@ -403,10 +413,10 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
     active_jobs[uid] = current_task
     try:
         command = build_render_command(settings)
-        duration_ms = max(
-            visual_info["duration_ms"],
+        duration_ms = (
             data["trim_end_ms"] - data["trim_start_ms"]
-            if data.get("sync_mode") == "repeat_visual" else visual_info["duration_ms"],
+            if data.get("sync_mode") == "repeat_visual"
+            else visual_info["duration_ms"]
         )
         last_percent = -10
 
