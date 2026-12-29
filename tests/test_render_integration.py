@@ -8,6 +8,7 @@ from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
+from app.handlers import _extract_audio
 
 
 pytestmark = pytest.mark.skipif(
@@ -102,5 +103,25 @@ def test_ffmpeg_converts_gif_and_repeats_visual_until_music_ends(tmp_path):
         assert result.has_video is True
         assert result.has_audio is True
         assert abs(result.duration_ms - audio_info.duration_ms) <= 300
+
+    asyncio.run(scenario())
+
+
+def test_extracts_audio_from_second_video(tmp_path):
+    async def scenario():
+        source = tmp_path / "source-video.mp4"
+        extracted = tmp_path / "extracted.m4a"
+        await _run([
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10",
+            "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000",
+            "-t", "1.2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(source),
+        ])
+        await _extract_audio(source, extracted)
+        info = await probe_media(extracted)
+        assert info.has_audio is True
+        assert info.has_video is False
+        assert info.audio_duration_ms > 1000
 
     asyncio.run(scenario())
