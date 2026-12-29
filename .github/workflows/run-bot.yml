@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       session_minutes:
-        description: 'Session length (max 345 minutes)'
+        description: 'Session length (1–330 minutes; not 24/7 hosting)'
         required: true
         default: '330'
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,14 +21,20 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Validate secret
+      - name: Validate session length and secret
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: test -n "$BOT_TOKEN"
+          SESSION_MINUTES: ${{ inputs.session_minutes }}
+        run: |
+          test -n "$BOT_TOKEN"
+          case "$SESSION_MINUTES" in ''|*[!0-9]*) echo "Invalid session length"; exit 1 ;; esac
+          test "$SESSION_MINUTES" -ge 1
+          test "$SESSION_MINUTES" -le 330
       - name: Run bot session
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          MAX_FILE_MB: '100'
+          MAX_FILE_MB: '20'
           MAX_SECONDS: '900'
+          MAX_OUTPUT_MB: '49'
           SESSION_MINUTES: ${{ inputs.session_minutes }}
         run: timeout --signal=INT "${SESSION_MINUTES}m" python main.py
