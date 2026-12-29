@@ -266,6 +266,15 @@ async def original_volume(message: Message, state: FSMContext):
 
 @router.message(ProjectFlow.visual)
 async def receive_visual(message: Message, state: FSMContext, config: Config):
+    if message.audio or message.voice:
+        await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+        return
+    if message.document:
+        filename = (message.document.file_name or "").lower()
+        mime = (message.document.mime_type or "").lower()
+        if Path(filename).suffix in {".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac"} or mime.startswith("audio/"):
+            await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+            return
     folder = Path(tempfile.mkdtemp(prefix="media_studio_"))
     try:
         path, name, mime = await _download(message, folder / "visual", config)
