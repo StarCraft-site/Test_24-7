@@ -72,7 +72,7 @@ def build_render_command(settings: RenderSettings) -> list[str]:
     args += [
         "-t", _seconds(duration_ms),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-pix_fmt", "yuv420p",
+        "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
     ]
     if settings.mode != "mute":
         args += ["-c:a", "aac", "-b:a", "160k"]
