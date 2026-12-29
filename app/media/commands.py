@@ -2,15 +2,45 @@ from .models import RenderSettings
 from .timing import resolve_timeline
 
 
+RAIN_AUDIO = {
+    "soft": ("white", "highpass=f=900,lowpass=f=7000", 0.10),
+    "normal": ("white", "highpass=f=500,lowpass=f=8500", 0.18),
+    "heavy": ("white", "highpass=f=250,lowpass=f=10000", 0.27),
+    "torrential": ("white", "highpass=f=120,lowpass=f=12000", 0.38),
+    "roof": ("white", "highpass=f=250,lowpass=f=3500", 0.32),
+    "thunder": ("brown", "lowpass=f=500", 0.42),
+}
+
+
 def _seconds(ms: int) -> str:
     return f"{ms / 1000:.3f}"
 
 
+def _rain_video_filter(kind: str, intensity: int) -> str:
+    levels = {"soft": 12, "normal": 26, "heavy": 48, "torrential": 78, "cinematic": 58}
+    count = max(1, round(levels[kind] * intensity / 3))
+    speed = 3 + intensity * 2
+    filters = []
+    for i in range(count):
+        seed = i + 1
+        width = 1 if i % 4 else 2
+        height = 7 + (seed * 13) % (9 + intensity * 5)
+        opacity = 0.14 + intensity * 0.035
+        x = f"mod({seed * 97}+n*{0.12 + (seed % 5) * 0.025:.3f},{'iw'})"
+        y = f"mod({seed * 53}+n*{speed + seed % 4},{'ih'})"
+        filters.append(
+            f"drawbox=x={x}:y={y}:w={width}:h={height}:"
+            f"color=white@{opacity:.3f}:t=fill"
+        )
+    if kind == "cinematic":
+        filters.extend(["eq=contrast=1.04:saturation=0.94", "vignette=PI/5"])
+    return ",".join(filters)
+
+
 def build_render_command(settings: RenderSettings) -> list[str]:
+    clip_ms = settings.audio_duration_ms
     timeline, duration_ms = resolve_timeline(
-        settings.visual_duration_ms,
-        settings.trim_end_ms - settings.trim_start_ms,
-        settings.sync_mode,
+        settings.visual_duration_ms, clip_ms, settings.sync_mode
     )
     if settings.mode not in {"replace", "mix", "keep", "mute"}:
         raise ValueError("حالت ترکیب صدا معتبر نیست.")
@@ -20,9 +50,12 @@ def build_render_command(settings: RenderSettings) -> list[str]:
         raise ValueError("ویدئوی اصلی صدایی برای میکس ندارد؛ حالت جایگزینی را انتخاب کن.")
     if not 0 <= settings.music_volume <= 2 or not 0 <= settings.original_volume <= 2:
         raise ValueError("بلندی صدا باید بین صفر تا ۲۰۰ درصد باشد.")
-    clip_ms = settings.trim_end_ms - settings.trim_start_ms
-    if clip_ms <= 0:
-        raise ValueError("بازه برش موسیقی معتبر نیست.")
+    if settings.rain_visual and settings.rain_visual not in {"soft", "normal", "heavy", "torrential", "cinematic"}:
+        raise ValueError("نوع افکت تصویری باران معتبر نیست.")
+    if settings.rain_audio and settings.rain_audio not in RAIN_AUDIO:
+        raise ValueError("نوع افکت صوتی باران معتبر نیست.")
+    if not 1 <= settings.rain_visual_intensity <= 5 or not 1 <= settings.rain_audio_intensity <= 5:
+        raise ValueError("شدت افکت باید بین ۱ تا ۵ باشد.")
 
     args = ["-y", "-hide_banner", "-nostdin"]
     repeat_visual = timeline == "audio" and settings.sync_mode == "repeat_visual"
@@ -30,46 +63,40 @@ def build_render_command(settings: RenderSettings) -> list[str]:
         args += ["-stream_loop", "-1"]
     args += ["-i", str(settings.visual), "-i", str(settings.audio)]
 
-    if settings.mode in {"replace", "mix"}:
-        music = (
-            f"[1:a]atrim=start={_seconds(settings.trim_start_ms)}:"
-            f"end={_seconds(settings.trim_end_ms)},asetpts=PTS-STARTPTS,"
-            f"volume={settings.music_volume:g}"
-        )
-        if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
-            music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
-        music += "[music]"
-        if settings.mode == "mix":
-            graph = (
-                music + ";"
-                f"[0:a]volume={settings.original_volume:g}[original];"
-                "[original][music]amix=inputs=2:duration=longest:dropout_transition=2,"
-                "alimiter=limit=0.95[aout]"
-            )
-            audio_map = "[aout]"
-        else:
-            graph = music
-            audio_map = "[music]"
-        args += ["-filter_complex", graph]
-    else:
-        audio_map = None
+    rain_index = None
+    if settings.rain_audio:
+        color, _, _ = RAIN_AUDIO[settings.rain_audio]
+        rain_index = 2
+        args += ["-f", "lavfi", "-i",
+                 f"anoisesrc=color={color}:sample_rate=48000:duration={_seconds(duration_ms)}"]
 
-    args += ["-map", "0:v:0"]
-    if settings.mode == "keep":
-        args += ["-map", "0:a:0?"]
-    elif settings.mode in {"replace", "mix"}:
-        args += ["-map", audio_map]
-    else:
-        args += ["-an"]
+    graph = []
+    audio_labels = []
+    music = f"[1:a]volume={settings.music_volume:g}"
+    if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
+        music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
+    graph.append(music + "[music]")
+    audio_labels.append("[music]")
+    if settings.mode == "mix":
+        graph.append(f"[0:a]volume={settings.original_volume:g}[original]")
+        audio_labels.append("[original]")
+    if settings.rain_audio:
+        _, filters, base_volume = RAIN_AUDIO[settings.rain_audio]
+        gain = base_volume * settings.rain_audio_intensity / 3
+        graph.append(f"[{rain_index}:a]{filters},volume={gain:.4f},atrim=duration={_seconds(duration_ms)},asetpts=PTS-STARTPTS[rain]")
+        audio_labels.append("[rain]")
+    graph.append("".join(audio_labels) +
+                 f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,"
+                 "alimiter=limit=0.95[aout]")
 
+    args += ["-filter_complex", ";".join(graph), "-map", "0:v:0", "-map", "[aout]"]
+    vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    if settings.rain_visual:
+        vf += "," + _rain_video_filter(settings.rain_visual, settings.rain_visual_intensity)
     args += [
-        "-t", _seconds(duration_ms),
+        "-vf", vf, "-t", _seconds(duration_ms),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart", str(settings.output),
     ]
-    if settings.mode != "mute":
-        args += ["-c:a", "aac", "-b:a", "160k"]
-    if settings.mode == "keep":
-        args += ["-af", f"volume={settings.original_volume:g}"]
-    args += ["-movflags", "+faststart", str(settings.output)]
     return args
