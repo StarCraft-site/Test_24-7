@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 import mimetypes
 import shutil
@@ -266,7 +267,7 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
         await message.answer("ویدئو/GIF دریافت شد. منبع صدا را انتخاب کن:", reply_markup=audio_source_keyboard())
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
-        await message.answer(f"دریافت فایل ناموفق بود: {str(exc)[:500]}")
+        await message.answer(f"دریافت فایل ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
 
 
 @router.callback_query(F.data.in_({"source_audio", "source_video"}))
@@ -293,7 +294,7 @@ async def receive_audio(message: Message, state: FSMContext, config: Config):
         await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=info.duration_ms)
         await _ask_mode(message, state)
     except Exception as exc:
-        await message.answer(f"دریافت موسیقی ناموفق بود: {str(exc)[:500]}")
+        await message.answer(f"دریافت موسیقی ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
 
 
 @router.message(ProjectFlow.source_video)
@@ -315,7 +316,7 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
         )
         await _ask_mode(message, state)
     except Exception as exc:
-        await message.answer(f"استخراج صدا ناموفق بود: {str(exc)[:500]}")
+        await message.answer(f"استخراج صدا ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
 
 
 @router.callback_query(F.data.startswith("mode_"))
@@ -475,9 +476,9 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
     except Exception as exc:
         log.exception("render failed")
         try:
-            await status.edit_text(f"ساخت خروجی ناموفق بود:\n<code>{str(exc)[-900:]}</code>")
+            await status.edit_text(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
         except Exception:
-            await callback.message.answer(f"ساخت خروجی ناموفق بود: {str(exc)[:700]}")
+            await callback.message.answer(f"ساخت خروجی ناموفق بود: <code>{html.escape(str(exc)[:700])}</code>")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         active_jobs.pop(uid, None)
