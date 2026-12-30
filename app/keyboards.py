@@ -24,35 +24,22 @@ def mode_keyboard():
 
 def confirm_keyboard():
     return keyboard(
-        [("🔊 افکت صوتی", "rain_audio_menu"), ("🌧 افکت بصری", "rain_visual_menu")],
+        [("🎚 تنظیم بلندی موسیقی", "music_volume_menu")],
         [("ساخت خروجی", "render"), ("لغو پروژه", "cancel_project")],
     )
 
 
-def rain_audio_keyboard():
+def music_volume_keyboard():
     return keyboard(
-        [("خاموش", "rain_audio_off")],
-        [("باران ملایم", "rain_audio_soft"), ("باران معمولی", "rain_audio_normal")],
-        [("باران شدید", "rain_audio_heavy"), ("باران سیل‌آسا", "rain_audio_torrential")],
-        [("باران روی سقف", "rain_audio_roof"), ("باران و رعدوبرق", "rain_audio_thunder")],
-        [("بازگشت به خلاصه", "rain_back")],
+        [("−5%", "music_volume_down"), ("+5%", "music_volume_up")],
+        [("50%", "music_volume_50"), ("75%", "music_volume_75"), ("100%", "music_volume_100")],
+        [("125%", "music_volume_125"), ("۱50%", "music_volume_150"), ("200%", "music_volume_200")],
+        [("بازگشت به خلاصه", "music_volume_back")],
     )
 
 
-def rain_visual_keyboard():
+def trim_confirm_keyboard():
     return keyboard(
-        [("خاموش", "rain_visual_off")],
-        [("باران ملایم", "rain_visual_soft"), ("باران معمولی", "rain_visual_normal")],
-        [("باران شدید", "rain_visual_heavy"), ("باران سیل‌آسا", "rain_visual_torrential")],
-        [("باران سینمایی", "rain_visual_cinematic")],
-        [("بازگشت به خلاصه", "rain_back")],
-    )
-
-
-def rain_intensity_keyboard(kind: str):
-    return keyboard(
-        [("شدت ۱", f"rain_{kind}_intensity_1"), ("شدت ۲", f"rain_{kind}_intensity_2"),
-         ("شدت ۳", f"rain_{kind}_intensity_3")],
-        [("شدت ۴", f"rain_{kind}_intensity_4"), ("شدت ۵", f"rain_{kind}_intensity_5")],
-        [("بازگشت به خلاصه", "rain_back")],
+        [("تأیید بازه زمانی", "trim_confirm")],
+        [("اصلاح زمان شروع", "trim_edit_start"), ("اصلاح زمان پایان", "trim_edit_end")],
     )
