@@ -186,3 +186,50 @@ def test_ffmpeg_renders_manually_trimmed_audio_range(tmp_path):
         assert abs(result.audio_duration_ms - 1500) <= 250
 
     asyncio.run(scenario())
+
+
+def test_static_sticker_renders_as_video_with_selected_audio_duration(tmp_path):
+    async def scenario():
+        from PIL import Image
+
+        visual = tmp_path / "sticker.png"
+        Image.new("RGB", (128, 128), "white").save(visual)
+        audio = tmp_path / "music.m4a"
+        await _run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000", "-t", "1.2", "-c:a", "aac", str(audio),
+        ])
+        audio_info = await probe_media(audio)
+        output = tmp_path / "sticker-video.mp4"
+        settings = RenderSettings(
+            visual=visual, audio=audio, output=output, mode="replace",
+            visual_is_gif=False, visual_duration_ms=audio_info.audio_duration_ms,
+            audio_duration_ms=audio_info.audio_duration_ms, trim_start_ms=0,
+            trim_end_ms=audio_info.audio_duration_ms, sync_mode="once",
+            visual_is_still=True,
+        )
+        await run_ffmpeg(
+            build_render_command(settings), duration_ms=audio_info.audio_duration_ms,
+            stderr_path=tmp_path / "sticker-render.log",
+        )
+        result = await probe_media(output)
+        assert result.has_video and result.has_audio
+        assert abs(result.video_duration_ms - audio_info.audio_duration_ms) <= 250
+
+    asyncio.run(scenario())
+
+
+def test_extracts_telegram_voice_ogg_opus_into_aac(tmp_path):
+    async def scenario():
+        voice = tmp_path / "voice.ogg"
+        normalized = tmp_path / "voice.m4a"
+        await _run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "sine=frequency=500:sample_rate=48000", "-t", "1.1", "-c:a", "libopus", str(voice),
+        ])
+        await _extract_audio(voice, normalized)
+        info = await probe_media(normalized)
+        assert info.has_audio and not info.has_video
+        assert info.audio_duration_ms > 900
+
+    asyncio.run(scenario())
