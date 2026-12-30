@@ -31,9 +31,9 @@ def confirm_keyboard():
 
 def music_volume_keyboard():
     return keyboard(
-        [("−۵٪", "music_volume_down"), ("＋۵٪", "music_volume_up")],
-        [("۵۰٪", "music_volume_50"), ("۷۵٪", "music_volume_75"), ("۱۰۰٪", "music_volume_100")],
-        [("۱۲۵٪", "music_volume_125"), ("۱۵۰٪", "music_volume_150"), ("۲۰۰٪", "music_volume_200")],
+        [("−5%", "music_volume_down"), ("+5%", "music_volume_up")],
+        [("50%", "music_volume_50"), ("75%", "music_volume_75"), ("100%", "music_volume_100")],
+        [("125%", "music_volume_125"), ("۱50%", "music_volume_150"), ("200%", "music_volume_200")],
         [("بازگشت به خلاصه", "music_volume_back")],
     )
 
