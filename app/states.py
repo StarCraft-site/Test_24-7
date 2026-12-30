@@ -5,6 +5,5 @@ class ProjectFlow(StatesGroup):
     visual = State()
     audio_source = State()
     mode = State()
-    trim_start = State()
-    trim_end = State()
+    trim_range = State()
     trim_confirm = State()
