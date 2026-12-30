@@ -176,12 +176,13 @@ def test_ffmpeg_renders_manually_trimmed_audio_range(tmp_path):
             trim_end_ms=2000, sync_mode="once",
         )
         await run_ffmpeg(
-            build_render_command(settings), duration_ms=1500,
+            build_render_command(settings), duration_ms=2000,
             stderr_path=tmp_path / "trimmed-ffmpeg.log",
         )
         result = await probe_media(output)
         assert result.has_video is True
         assert result.has_audio is True
-        assert abs(result.duration_ms - 1500) <= 250
+        assert abs(result.video_duration_ms - 2000) <= 250
+        assert abs(result.audio_duration_ms - 1500) <= 250
 
     asyncio.run(scenario())
