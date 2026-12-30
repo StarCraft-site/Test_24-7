@@ -59,3 +59,17 @@ def resolve_timeline(visual_ms: int, audio_ms: int, sync_mode: str) -> tuple[str
     if sync_mode not in ("once", "repeat_visual"):
         raise ValueError("در این حالت فقط تکرار تصویر امکان‌پذیر است.")
     return ("audio", audio_ms) if sync_mode == "repeat_visual" else ("visual", visual_ms)
+
+
+def parse_trim_range(value: str, duration_ms: int) -> tuple[int, int]:
+    """Parse either '0' for the full audio or two newline-separated timestamps."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("زمان‌بندی خالی است.")
+    lines = [line.strip() for line in value.splitlines() if line.strip()]
+    if len(lines) == 1 and lines[0] == "0":
+        return 0, duration_ms
+    if len(lines) != 2:
+        raise ValueError("برای انتخاب بازه باید دقیقاً دو زمان، هرکدام در یک خط، وارد شود.")
+    start_ms = parse_timestamp(lines[0])
+    end_ms = parse_timestamp(lines[1])
+    return validate_trim(start_ms, end_ms, duration_ms)
