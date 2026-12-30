@@ -29,6 +29,13 @@ def confirm_keyboard():
     )
 
 
+def trim_confirm_keyboard():
+    return keyboard(
+        [("تأیید بازه زمانی", "trim_confirm")],
+        [("اصلاح زمان شروع", "trim_edit_start"), ("اصلاح زمان پایان", "trim_edit_end")],
+    )
+
+
 def rain_audio_keyboard():
     return keyboard(
         [("خاموش", "rain_audio_off")],
