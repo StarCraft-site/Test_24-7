@@ -433,26 +433,31 @@ async def receive_trim_range(message: Message, state: FSMContext):
         await state.set_state(ProjectFlow.trim_confirm)
         duration = end_ms - start_ms
         selected = "کل فایل صوتی" if start_ms == 0 and end_ms == data["audio_duration_ms"] else (
-            f"شروع: <code>{_format_timestamp(start_ms)}</code>\\n"
+            f"شروع: <code>{_format_timestamp(start_ms)}</code>\n"
             f"پایان: <code>{_format_timestamp(end_ms)}</code>"
         )
         await message.answer(
-            f"بازه انتخاب‌شده موسیقی:\\n{selected}\\n"
-            f"مدت قطعه: <b>{_format_timestamp(duration)}</b>\\n\\n"
+            f"بازه انتخاب‌شده موسیقی:\n{selected}\n"
+            f"مدت قطعه: <b>{_format_timestamp(duration)}</b>\n\n"
             "این بازه را تأیید می‌کنی؟",
             reply_markup=trim_confirm_keyboard(),
         )
     except ValueError as exc:
         await message.answer(
-            f"بازه زمانی معتبر نیست: {html.escape(str(exc))}\\n\\n"
-            "برای کل صدا <code>0</code> را بفرست، یا دو خط شامل زمان شروع و پایان؛ نمونه:\\n"
-            "<code>1:00.00\\n2:00.00</code>"
+            f"بازه زمانی معتبر نیست: {html.escape(str(exc))}\n\n"
+            "برای کل صدا <code>0</code> را بفرست، یا دو خط شامل زمان شروع و پایان؛ نمونه:\n"
+            "<code>1:00.00\n2:00.00</code>"
         )
 
 
 @router.callback_query(F.data == "trim_edit_range")
 async def edit_trim_range(callback: CallbackQuery, state: FSMContext):
-    await _ask_trim_range(callback.message, state)
+    await state.set_state(ProjectFlow.trim_range)
+    await callback.message.edit_text(
+        "بازه موردنظر از صدا را در یک پیام بفرست:\n\n"
+        "برای کل صدا <code>0</code> را بفرست، یا زمان شروع و پایان را در دو خط بنویس؛ نمونه:\n"
+        "<code>1:00.00\n2:00.00</code>"
+    )
     await callback.answer()
 
 
