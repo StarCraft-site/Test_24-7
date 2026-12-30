@@ -8,13 +8,6 @@ def keyboard(*rows):
     ])
 
 
-def audio_source_keyboard():
-    return keyboard(
-        [("🎵 فایل موسیقی", "source_audio"), ("🎬 استخراج صدا از ویدئوی دوم", "source_video")],
-        [("لغو پروژه", "cancel_project")],
-    )
-
-
 def mode_keyboard():
     return keyboard(
         [("جایگزینی صدا", "mode_replace"), ("میکس دو صدا", "mode_mix")],
@@ -31,12 +24,10 @@ def confirm_keyboard():
 
 def music_volume_keyboard():
     return keyboard(
-        [("−5%", "music_volume_down"), ("+5%", "music_volume_up")],
-        [("50%", "music_volume_50"), ("75%", "music_volume_75"), ("100%", "music_volume_100")],
-        [("125%", "music_volume_125"), ("۱50%", "music_volume_150"), ("200%", "music_volume_200")],
+        [("50%", "music_volume_50"), ("100%", "music_volume_100")],
+        [("150%", "music_volume_150"), ("200%", "music_volume_200")],
         [("بازگشت به خلاصه", "music_volume_back")],
     )
-
 
 def trim_confirm_keyboard():
     return keyboard(
