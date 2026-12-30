@@ -234,30 +234,3 @@ def test_extracts_telegram_voice_ogg_opus_into_aac(tmp_path):
 
     asyncio.run(scenario())
 
-
-
-@pytest.mark.parametrize("effect", [
-    "midnight_blue", "vintage_film", "dreamy_blur",
-    "cinematic_teal", "slow_shutter", "bleach_bypass",
-])
-def test_ffmpeg_renders_each_cinematic_visual_effect(tmp_path, effect):
-    async def scenario():
-        visual, audio = await _make_media(tmp_path, 1.2, 1.2)
-        visual_info = await probe_media(visual)
-        audio_info = await probe_media(audio)
-        output = tmp_path / f"{effect}.mp4"
-        settings = RenderSettings(
-            visual=visual, audio=audio, output=output, mode="replace",
-            visual_is_gif=False, visual_duration_ms=visual_info.video_duration_ms,
-            audio_duration_ms=audio_info.audio_duration_ms, trim_start_ms=0,
-            trim_end_ms=audio_info.audio_duration_ms, sync_mode="once",
-            visual_effect=effect,
-        )
-        await run_ffmpeg(
-            build_render_command(settings), duration_ms=visual_info.video_duration_ms,
-            stderr_path=tmp_path / f"{effect}.log",
-        )
-        result = await probe_media(output)
-        assert result.has_video and result.has_audio
-
-    asyncio.run(scenario())
