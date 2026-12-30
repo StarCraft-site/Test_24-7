@@ -230,17 +230,17 @@ async def _show_summary(message: Message, state: FSMContext):
     visual_name = html.escape(data.get("visual_name", "فایل انتخاب‌شده"))
     audio_name = html.escape(data.get("audio_name", "فایل انتخاب‌شده"))
     text = (
-        "📋 <b>خلاصه پروژه</b>\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        "🎞 <b>فایل تصویر</b>\\n"
-        f"<code>{visual_name}</code>\\n\\n"
-        "🎵 <b>منبع صدا</b>\\n"
-        f"<code>{audio_name}</code>\\n\\n"
-        "⚙️ <b>تنظیمات خروجی</b>\\n"
-        f"• حالت صدا: <b>{mode_labels[data['mode']]}</b>\\n"
-        f"• بازه صدا: <b>{trim_label}</b>\\n"
-        f"• هماهنگی مدت: <b>{sync_labels.get(data.get('sync_mode', 'once'), 'بدون تکرار')}</b>\\n"
-        f"• بلندی موسیقی: <b>{volume}%</b>\\n\\n"
+        "📋 <b>خلاصه پروژه</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🎞 <b>فایل تصویر</b>\n"
+        f"<code>{visual_name}</code>\n\n"
+        "🎵 <b>منبع صدا</b>\n"
+        f"<code>{audio_name}</code>\n\n"
+        "⚙️ <b>تنظیمات خروجی</b>\n"
+        f"• حالت صدا: <b>{mode_labels[data['mode']]}</b>\n"
+        f"• بازه صدا: <b>{trim_label}</b>\n"
+        f"• هماهنگی مدت: <b>{sync_labels.get(data.get('sync_mode', 'once'), 'بدون تکرار')}</b>\n"
+        f"• بلندی موسیقی: <b>{volume}%</b>\n\n"
         "برای تغییر بلندی موسیقی یا ساخت خروجی، از دکمه‌های زیر استفاده کن."
     )
     if message.photo:
@@ -296,7 +296,7 @@ async def _show_music_volume(message: Message, state: FSMContext):
     data = await state.get_data()
     value = max(0, min(200, round(float(data.get("music_volume", 1.0)) * 100)))
     await message.edit_text(
-        caption=f"🎚 <b>بلندی موسیقی</b>\n\n<b>{value}%</b>",
+        text=f"🔊 <b>بلندی موسیقی</b>\n\nمقدار فعلی: <b>{value}%</b>\n\nمیزان دلخواهت را انتخاب کن.",
         reply_markup=music_volume_keyboard(),
         parse_mode="HTML",
     )
@@ -562,7 +562,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
     active_jobs[uid] = current_task
     try:
         await callback.answer()
-        await status.edit_caption("در حال آماده‌سازی دستور پردازش…")
+        await status.edit_text("⏳ <b>در حال آماده‌سازی پردازش...</b>", parse_mode="HTML")
         command = build_render_command(settings)
         duration_ms = (
             data["trim_end_ms"] - data["trim_start_ms"]
@@ -575,7 +575,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
             nonlocal last_percent
             if percent - last_percent >= 5:
                 try:
-                    await status.edit_caption(f"در حال ساخت ویدئو… {percent:.0f}%")
+                    await status.edit_text(f"⏳ <b>در حال ساخت خروجی</b>\n\nپیشرفت: <b>{percent:.0f}%</b>", parse_mode="HTML")
                     last_percent = percent
                 except Exception:
                     pass
@@ -591,7 +591,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
                 f"حجم خروجی بیشتر از {config.max_output_mb} مگابایت شد. "
                 "برای خروجی سبک‌تر، مدت ویدئو را کوتاه‌تر کن یا فایل ورودی سبک‌تری بفرست."
             )
-        await status.edit_caption("پردازش تمام شد؛ در حال ارسال فایل…")
+        await status.edit_text("✓ <b>پردازش کامل شد؛ در حال ارسال خروجی...</b>", parse_mode="HTML")
         await bot.send_video(
             callback.message.chat.id, FSInputFile(output),
             caption="✅ خروجی آماده شد.", supports_streaming=True,
@@ -599,14 +599,14 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await status.delete()
     except asyncio.CancelledError:
         try:
-            await status.edit_caption("پردازش لغو شد.")
+            await status.edit_text("پردازش لغو شد.")
         except Exception:
             pass
         raise
     except Exception as exc:
         log.exception("render failed")
         try:
-            await status.edit_caption(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
+            await status.edit_text(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
         except Exception:
             await callback.message.answer(f"ساخت خروجی ناموفق بود: <code>{html.escape(str(exc)[:700])}</code>")
     finally:
