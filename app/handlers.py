@@ -9,14 +9,13 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message
+from aiogram.types import CallbackQuery, FSInputFile, Message
 from PIL import Image
 
 from app.config import Config
-from app.keyboards import (confirm_keyboard, effect_keyboard, keyboard, mode_keyboard,
+from app.keyboards import (confirm_keyboard, keyboard, mode_keyboard,
                            music_volume_keyboard, trim_confirm_keyboard)
 from app.media.commands import build_render_command
-from app.media.effects import EFFECT_LABELS, visual_filter
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
@@ -210,31 +209,11 @@ def _volume_meter(value: int) -> str:
     return "▰" * filled + "▱" * (10 - filled)
 
 
-async def _make_preview(data: dict) -> Path:
-    folder = _workspace(data)
-    preview = folder / "preview.jpg"
-    source = Path(data["visual"])
-    args = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin"]
-    args += ["-i", str(source), "-frames:v", "1"]
-    vf = visual_filter(data.get("visual_effect", "none"))
-    filters = [item for item in (vf, "scale=960:-2:force_original_aspect_ratio=decrease") if item]
-    if filters:
-        args += ["-vf", ",".join(filters)]
-    args += ["-q:v", "3", str(preview)]
-    proc = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
-    )
-    _, error = await proc.communicate()
-    if proc.returncode or not preview.exists() or preview.stat().st_size == 0:
-        raise RuntimeError("ساخت پیش‌نمایش ناموفق بود: " + error.decode(errors="replace")[-500:])
-    return preview
-
-
 async def _show_summary(message: Message, state: FSMContext):
     data = await state.get_data()
     mode_labels = {
-        "replace": "جایگزینی صدای اصلی با موسیقی",
-        "mix": "میکس صدای اصلی و موسیقی",
+        "replace": "جایگزینی صدای اصلی",
+        "mix": "ترکیب صدای اصلی با موسیقی",
     }
     sync_labels = {
         "once": "بدون تکرار",
@@ -245,36 +224,31 @@ async def _show_summary(message: Message, state: FSMContext):
     trim_start = int(data.get("trim_start_ms", 0))
     trim_end = int(data.get("trim_end_ms", data.get("audio_duration_ms", 0)))
     audio_duration = int(data.get("audio_duration_ms", 0))
-    trim_label = "کل صدا" if trim_start == 0 and trim_end == audio_duration else (
+    trim_label = "کل فایل صوتی" if trim_start == 0 and trim_end == audio_duration else (
         f"{_format_timestamp(trim_start)} تا {_format_timestamp(trim_end)}"
     )
-    effect = data.get("visual_effect", "none")
-    caption = (
+    visual_name = html.escape(data.get("visual_name", "فایل انتخاب‌شده"))
+    audio_name = html.escape(data.get("audio_name", "فایل انتخاب‌شده"))
+    text = (
         "📋 <b>خلاصه پروژه</b>\n"
-        f"حالت صدا: {mode_labels[data['mode']]}\n"
-        f"منبع موسیقی: {html.escape(data.get('audio_name', 'فایل انتخاب‌شده'))}\n"
-        f"بازه موسیقی: {trim_label}\n"
-        f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
-        f"بلندی موسیقی: <b>{volume}%</b>  {_volume_meter(volume)}\n"
-        f"افکت تصویر: <b>{EFFECT_LABELS.get(effect, 'هیچ‌کدام')}</b>\n\n"
-        "برای انتخاب افکت یا تغییر بلندی موسیقی از دکمه‌ها استفاده کن."
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🎞 <b>فایل تصویر</b>\n"
+        f"<code>{visual_name}</code>\n\n"
+        "🎵 <b>منبع صدا</b>\n"
+        f"<code>{audio_name}</code>\n\n"
+        "⚙️ <b>تنظیمات خروجی</b>\n"
+        f"• حالت صدا: <b>{mode_labels[data['mode']]}</b>\n"
+        f"• بازه صدا: <b>{trim_label}</b>\n"
+        f"• هماهنگی مدت: <b>{sync_labels.get(data.get('sync_mode', 'once'), 'بدون تکرار')}</b>\n"
+        f"• بلندی موسیقی: <b>{volume}%</b>\n\n"
+        "برای تغییر بلندی موسیقی یا ساخت خروجی، از دکمه‌های زیر استفاده کن."
     )
-    preview = await _make_preview(data)
-    photo = FSInputFile(preview)
     if message.photo:
-        await message.edit_media(
-            media=InputMediaPhoto(media=photo, caption=caption, parse_mode="HTML"),
-            reply_markup=confirm_keyboard(),
-        )
-    else:
-        sent = await message.answer_photo(photo=photo, caption=caption, reply_markup=confirm_keyboard())
-        try:
-            await message.delete()
-        except Exception:
-            pass
-        return sent
+        # Older in-flight sessions may still have a photo summary; replace it with clean text.
+        await message.delete()
+        return await message.answer(text, reply_markup=confirm_keyboard(), parse_mode="HTML")
+    await message.edit_text(text, reply_markup=confirm_keyboard(), parse_mode="HTML")
     return message
-
 
 async def _refresh_summary_if_ready(message: Message, state: FSMContext):
     data = await state.get_data()
@@ -292,9 +266,15 @@ async def start(message: Message, state: FSMContext, config: Config):
     await state.clear()
     await state.set_state(ProjectFlow.visual)
     await message.answer(
-        "🎬 <b>استودیوی ترکیب صدا و ویدئو</b>\n"
-        "ابتدا ویدئو، GIF یا استیکر (ثابت یا متحرک) را بفرست. سپس فایل موسیقی، ویس یا ویدئویی را که صدایش را می‌خواهی ارسال کن؛ اگر ویدئو بفرستی، صدا به‌صورت خودکار استخراج می‌شود.\n\n"
-        f"حداکثر حجم ورودی: {config.max_file_mb} مگابایت | حداکثر مدت: {config.max_seconds//60} دقیقه"
+        "🎬 <b>استودیوی ترکیب صدا و ویدئو</b>\n\n"
+        "<b>۱. فایل تصویر</b>\n"
+        "ابتدا ویدئو، GIF یا استیکر (ثابت یا متحرک) را بفرست.\n\n"
+        "<b>۲. منبع صدا</b>\n"
+        "سپس فایل موسیقی، ویس تلگرام یا یک ویدئوی دیگر را ارسال کن. اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود.\n\n"
+        "<b>محدودیت‌ها</b>\n"
+        f"حداکثر حجم هر فایل: <b>{config.max_file_mb} مگابایت</b>\n"
+        f"حداکثر مدت هر فایل: <b>{config.max_seconds//60} دقیقه</b>",
+        parse_mode="HTML"
     )
 
 
@@ -306,34 +286,6 @@ async def cancel(message: Message, state: FSMContext):
     await message.answer("پروژه یا پردازش لغو شد و فایل‌های موقت پاک شدند. برای شروع دوباره /start را بزن.")
 
 
-@router.callback_query(F.data == "effects_menu")
-async def open_effects(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(ProjectFlow.effects)
-    await callback.message.edit_caption(
-        caption="🎞 <b>انتخاب افکت تصویری</b>\n\nیکی از افکت‌ها را انتخاب کن؛ برای خروجی عادی «هیچ‌کدام» را بزن.",
-        reply_markup=effect_keyboard(),
-        parse_mode="HTML",
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("effect_"))
-async def choose_effect(callback: CallbackQuery, state: FSMContext):
-    effect = callback.data.removeprefix("effect_")
-    if effect not in EFFECT_LABELS:
-        await callback.answer("افکت نامعتبر است.", show_alert=True)
-        return
-    await state.update_data(visual_effect=effect)
-    await _show_summary(callback.message, state)
-    await callback.answer(f"افکت: {EFFECT_LABELS[effect]}")
-
-
-@router.callback_query(F.data == "effects_back")
-async def back_from_effects(callback: CallbackQuery, state: FSMContext):
-    await _show_summary(callback.message, state)
-    await callback.answer()
-
-
 @router.callback_query(F.data == "music_volume_menu")
 async def open_music_volume(callback: CallbackQuery, state: FSMContext):
     await _show_music_volume(callback.message, state)
@@ -343,8 +295,8 @@ async def open_music_volume(callback: CallbackQuery, state: FSMContext):
 async def _show_music_volume(message: Message, state: FSMContext):
     data = await state.get_data()
     value = max(0, min(200, round(float(data.get("music_volume", 1.0)) * 100)))
-    await message.edit_caption(
-        caption=f"🎚 <b>بلندی موسیقی</b>\n\n<b>{value}%</b>",
+    await message.edit_text(
+        text=f"🔊 <b>بلندی موسیقی</b>\n\nمقدار فعلی: <b>{value}%</b>\n\nمیزان دلخواهت را انتخاب کن.",
         reply_markup=music_volume_keyboard(),
         parse_mode="HTML",
     )
@@ -411,13 +363,17 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
             workspace=str(folder), visual=str(path), visual_name=name,
             visual_is_gif=visual_is_gif, visual_is_still=visual_is_still,
             visual_info={"duration_ms": visual_duration_ms, "has_audio": False if visual_is_still else info.has_audio},
-            music_volume=1.0, visual_effect="none",
+            music_volume=1.0,
         )
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
-            "ویدئو/GIF/استیکر دریافت شد.\n"
-            "حالا فایل موسیقی، ویس تلگرام یا ویدئویی را که صدایش را می‌خواهی بفرست. "
-            "اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود."
+            "✓ <b>فایل تصویر دریافت شد</b>\n\n"
+            "حالا منبع صدا را بفرست:\n"
+            "• فایل موسیقی\n"
+            "• ویس تلگرام\n"
+            "• یک ویدئو برای استخراج خودکار صدا\n\n"
+            "<i>با ارسال ویدئو، صدای آن به‌صورت خودکار استخراج می‌شود.</i>",
+            parse_mode="HTML"
         )
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
@@ -572,7 +528,7 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 async def cancel_project(callback: CallbackQuery, state: FSMContext):
     await _stop_active(callback.from_user.id)
     await _cleanup(state, callback.from_user.id)
-    await callback.message.edit_caption("پروژه لغو شد و فایل‌های موقت پاک شدند.")
+    await callback.message.edit_text("پروژه لغو شد و فایل‌های موقت پاک شدند.")
     await callback.answer()
 
 
@@ -600,14 +556,13 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         sync_mode=data.get("sync_mode", "once"),
         music_volume=float(data.get("music_volume", 1)),
         original_has_audio=visual_info["has_audio"],
-        visual_effect=data.get("visual_effect", "none"),
     )
     status = callback.message
     current_task = asyncio.current_task()
     active_jobs[uid] = current_task
     try:
         await callback.answer()
-        await status.edit_caption("در حال آماده‌سازی دستور پردازش…")
+        await status.edit_text("⏳ <b>در حال آماده‌سازی پردازش...</b>", parse_mode="HTML")
         command = build_render_command(settings)
         duration_ms = (
             data["trim_end_ms"] - data["trim_start_ms"]
@@ -620,7 +575,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
             nonlocal last_percent
             if percent - last_percent >= 5:
                 try:
-                    await status.edit_caption(f"در حال ساخت ویدئو… {percent:.0f}%")
+                    await status.edit_text(f"⏳ <b>در حال ساخت خروجی</b>\n\nپیشرفت: <b>{percent:.0f}%</b>", parse_mode="HTML")
                     last_percent = percent
                 except Exception:
                     pass
@@ -636,7 +591,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
                 f"حجم خروجی بیشتر از {config.max_output_mb} مگابایت شد. "
                 "برای خروجی سبک‌تر، مدت ویدئو را کوتاه‌تر کن یا فایل ورودی سبک‌تری بفرست."
             )
-        await status.edit_caption("پردازش تمام شد؛ در حال ارسال فایل…")
+        await status.edit_text("✓ <b>پردازش کامل شد؛ در حال ارسال خروجی...</b>", parse_mode="HTML")
         await bot.send_video(
             callback.message.chat.id, FSInputFile(output),
             caption="✅ خروجی آماده شد.", supports_streaming=True,
@@ -644,14 +599,14 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await status.delete()
     except asyncio.CancelledError:
         try:
-            await status.edit_caption("پردازش لغو شد.")
+            await status.edit_text("پردازش لغو شد.")
         except Exception:
             pass
         raise
     except Exception as exc:
         log.exception("render failed")
         try:
-            await status.edit_caption(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
+            await status.edit_text(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
         except Exception:
             await callback.message.answer(f"ساخت خروجی ناموفق بود: <code>{html.escape(str(exc)[:700])}</code>")
     finally:

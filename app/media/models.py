@@ -28,4 +28,3 @@ class RenderSettings:
     music_volume: float = 1.0
     original_has_audio: bool = True
     visual_is_still: bool = False
-    visual_effect: str = "none"

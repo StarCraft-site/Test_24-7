@@ -1,5 +1,4 @@
 from .models import RenderSettings
-from .effects import visual_filter
 from .timing import resolve_timeline, validate_trim
 
 
@@ -63,12 +62,7 @@ def build_render_command(settings: RenderSettings) -> list[str]:
         args += ["-an"]
 
     args += [
-        "-vf", ",".join(
-            item for item in (
-                "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                visual_filter(settings.visual_effect),
-            ) if item
-        ),
+        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
         "-t", _seconds(duration_ms),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
