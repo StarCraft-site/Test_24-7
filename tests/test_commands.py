@@ -65,6 +65,14 @@ def test_music_volume_is_applied_and_limited():
     assert "alimiter=limit=0.95" in graph
 
 
+def test_mix_keeps_original_audio_at_native_level_and_music_gain_independent():
+    command = build_render_command(settings(mode="mix", music_volume=0.5))
+    graph = command[command.index("-filter_complex") + 1]
+    assert "[0:a]anull[original]" in graph
+    assert "volume=0.5" in graph
+    assert "normalize=0" in graph
+
+
 def test_music_can_be_muted_without_removing_video():
     command = build_render_command(settings(music_volume=0))
     graph = command[command.index("-filter_complex") + 1]
