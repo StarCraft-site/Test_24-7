@@ -44,7 +44,7 @@ def build_render_command(settings: RenderSettings) -> list[str]:
         graph.append(music + "[music]")
         if settings.mode == "mix":
             graph.append("[0:a]anull[original]")
-            graph.append("[original][music]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]")
+            graph.append("[original][music]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]")
             audio_map = "[aout]"
         else:
             audio_map = "[music]"
