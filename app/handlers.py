@@ -186,8 +186,8 @@ async def _after_audio_selection(message: Message, state: FSMContext):
         await message.edit_text(
             "فایل صوتی از ویدئو کوتاه‌تر است. اگر بخواهی، صدا تا پایان ویدئو تکرار می‌شود.",
             reply_markup=keyboard(
-                [("تکرار صدا تا پایان ویدئو", "sync_repeat_audio")],
-                [("بدون تکرار", "sync_once")],
+                [("🔁 تکرار صدا تا پایان ویدئو", "sync_repeat_audio", "success")],
+                [("⏭ بدون تکرار", "sync_once", "primary")],
             ),
         )
     elif audio_ms > visual_ms:
@@ -195,8 +195,8 @@ async def _after_audio_selection(message: Message, state: FSMContext):
         await message.edit_text(
             "ویدئو/GIF از فایل صوتی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا صدا تمام شود.",
             reply_markup=keyboard(
-                [("تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual")],
-                [("بدون تکرار", "sync_once")],
+                [("🔁 تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual", "success")],
+                [("⏭ بدون تکرار", "sync_once", "primary")],
             ),
         )
     else:
@@ -307,7 +307,7 @@ async def change_music_volume(callback: CallbackQuery, state: FSMContext):
 @router.message(ProjectFlow.visual)
 async def receive_visual(message: Message, state: FSMContext, config: Config):
     if message.audio or message.voice:
-        await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+        await message.answer("در این مرحله ویدئو، GIF یا استیکر بفرست؛ صدا را در مرحله بعد ارسال کن.")
         return
     if message.document:
         filename = (message.document.file_name or "").lower()
@@ -351,7 +351,7 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
             "ویدئو/GIF/استیکر دریافت شد.\n"
-            "حالا صدایی را که می‌خواهی روی آن قرار بگیرد بفرست؛ می‌توانی فایل موسیقی یا یک ویدئوی دیگر ارسال کنی. "
+            "حالا فایل موسیقی، ویس تلگرام یا ویدئویی را که صدایش را می‌خواهی بفرست. "
             "اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود."
         )
     except Exception as exc:
