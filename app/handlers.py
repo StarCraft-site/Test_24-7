@@ -238,12 +238,9 @@ async def open_music_volume(callback: CallbackQuery, state: FSMContext):
 async def _show_music_volume(message: Message, state: FSMContext):
     data = await state.get_data()
     value = max(0, min(200, round(float(data.get("music_volume", 1.0)) * 100)))
-    level = "بی‌صدا" if value == 0 else "ملایم" if value < 60 else "متعادل" if value <= 110 else "تقویت‌شده"
     await message.edit_text(
-        "🎚 <b>تنظیم بلندی موسیقی</b>\n\n"
-        f"<b>{value}%</b>  {_volume_meter(value)}\n"
-        f"وضعیت: {level}\n\n"
-        "یکی از چهار سطح بلندی موسیقی را انتخاب کن.",
+        "🎚 <b>بلندی موسیقی</b>\n\n"
+        f"<b>{value}%</b>",
         reply_markup=music_volume_keyboard(),
     )
 
