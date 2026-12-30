@@ -77,3 +77,15 @@ def test_music_can_be_muted_without_removing_video():
     command = build_render_command(settings(music_volume=0))
     graph = command[command.index("-filter_complex") + 1]
     assert "volume=0" in graph
+
+
+def test_static_sticker_is_held_as_a_video_for_the_selected_audio_duration():
+    command = build_render_command(settings(
+        visual=Path("/tmp/sticker.png"), visual_is_still=True,
+        visual_is_gif=False, visual_duration_ms=6000,
+        audio_duration_ms=6000, trim_start_ms=0, trim_end_ms=6000,
+        sync_mode="once",
+    ))
+    assert command[command.index("-loop") + 1] == "1"
+    assert command[command.index("-framerate") + 1] == "30"
+    assert command[command.index("-t") + 1] == "6.000"

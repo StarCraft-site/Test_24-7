@@ -27,3 +27,4 @@ class RenderSettings:
     sync_mode: str = "once"
     music_volume: float = 1.0
     original_has_audio: bool = True
+    visual_is_still: bool = False

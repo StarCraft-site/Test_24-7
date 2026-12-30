@@ -16,7 +16,7 @@ on:
         default: '330'
 concurrency:
   group: telegram-bot-singleton
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   bot:
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 import pytest
 
-from app.media.timing import parse_timestamp, validate_trim, resolve_timeline
+from app.media.timing import parse_timestamp, parse_trim_range, validate_trim, resolve_timeline
 
 
 @pytest.mark.parametrize(("value", "expected"), [
@@ -38,3 +38,21 @@ def test_resolve_timeline_repeats_visual_only_when_explicit():
     assert resolve_timeline(4000, 10000, "repeat_visual") == ("audio", 10000)
     with pytest.raises(ValueError):
         resolve_timeline(4000, 10000, "repeat_audio")
+
+
+def test_parse_trim_range_zero_selects_the_entire_audio():
+    assert parse_trim_range("0", 125000) == (0, 125000)
+
+
+def test_parse_trim_range_accepts_two_newline_separated_timestamps():
+    assert parse_trim_range("1:00.00\n2:00.00", 180000) == (60000, 120000)
+
+
+@pytest.mark.parametrize("value", ["", "1:00.00", "2:00.00\n1:00.00", "0\n0"])
+def test_parse_trim_range_rejects_invalid_input(value):
+    with pytest.raises(ValueError):
+        parse_trim_range(value, 180000)
+
+
+def test_parse_trim_range_can_start_at_zero_when_an_end_is_explicit():
+    assert parse_trim_range("0\n2:00.00", 180000) == (0, 120000)

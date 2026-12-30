@@ -10,6 +10,7 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
+from PIL import Image
 
 from app.config import Config
 from app.keyboards import (confirm_keyboard, keyboard, mode_keyboard,
@@ -18,7 +19,7 @@ from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
-from app.media.timing import parse_timestamp, validate_trim
+from app.media.timing import parse_timestamp, parse_trim_range, validate_trim
 from app.states import ProjectFlow
 
 log = logging.getLogger("media-studio")
@@ -26,12 +27,20 @@ router = Router()
 active_jobs: dict[int, asyncio.Task] = {}
 ALLOWED_SUFFIXES = {
     ".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac",
-    ".mp4", ".mkv", ".mov", ".webm", ".gif", ".m4v",
+    ".mp4", ".mkv", ".mov", ".webm", ".gif", ".m4v", ".webp", ".tgs",
 }
 
 
 def _file_info(message: Message):
-    if message.video:
+    if message.sticker:
+        item = message.sticker
+        if item.is_video:
+            default = "video_sticker.webm"
+        elif item.is_animated:
+            default = "animated_sticker.tgs"
+        else:
+            default = "static_sticker.webp"
+    elif message.video:
         item, default = message.video, "video.mp4"
     elif message.animation:
         item, default = message.animation, "animation.mp4"
@@ -91,7 +100,25 @@ async def _extract_audio(video_path: Path, output_path: Path):
             raise
     if proc.returncode:
         detail = log_path.read_text(errors="replace")[-500:]
-        raise ValueError("استخراج صدا از ویدئوی دوم ناموفق بود: " + detail)
+        raise ValueError("تبدیل صدای فایل ناموفق بود: " + detail)
+
+
+def _convert_static_sticker_to_png(source: Path, destination: Path):
+    """Flatten a transparent static WebP sticker onto a clean white canvas."""
+    with Image.open(source) as image:
+        image.seek(0)
+        rgba = image.convert("RGBA")
+        canvas = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        canvas.alpha_composite(rgba)
+        canvas.convert("RGB").save(destination, format="PNG", optimize=True)
+
+
+def _convert_tgs_sticker_to_gif(source: Path, destination: Path):
+    """Render Telegram's Lottie-based TGS sticker as an animated GIF."""
+    from rlottie_python import LottieAnimation
+
+    with LottieAnimation.from_tgs(str(source)) as animation:
+        animation.save_animation(str(destination))
 
 
 def _workspace(data):
@@ -123,12 +150,14 @@ async def _stop_active(uid: int):
             pass
 
 
-async def _ask_trim_start(message: Message, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_start)
+async def _ask_trim_range(message: Message, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_range)
     await message.answer(
-        "زمان شروع بخش موردنظر موسیقی را وارد کن.\n"
-        "نمونه: <code>00:12.35</code> یا <code>01:02:03.45</code>\n"
-        "برای استفاده از کل فایل، عدد <code>0</code> را بفرست."
+        "بازه موردنظر از صدا را در <b>یک پیام</b> بفرست:\n\n"
+        "برای استفاده از کل صدا، فقط <code>0</code> را بفرست.\n"
+        "برای انتخاب شروع و پایان، هر زمان را در یک خط بنویس؛ مثلاً:\n"
+        "<code>1:00.00\n2:00.00</code>\n\n"
+        "زمان‌ها تا صدم ثانیه قابل تنظیم‌اند."
     )
 
 
@@ -146,13 +175,19 @@ async def _after_audio_selection(message: Message, state: FSMContext):
     data = await state.get_data()
     visual_ms = data["visual_info"]["duration_ms"]
     audio_ms = data["trim_end_ms"] - data["trim_start_ms"]
+    if data.get("visual_is_still"):
+        visual_info = dict(data["visual_info"])
+        visual_info["duration_ms"] = audio_ms
+        await state.update_data(visual_info=visual_info, sync_mode="once")
+        await _show_summary(message, state)
+        return
     if audio_ms < visual_ms:
         await state.set_state(ProjectFlow.audio_source)
         await message.edit_text(
             "فایل صوتی از ویدئو کوتاه‌تر است. اگر بخواهی، صدا تا پایان ویدئو تکرار می‌شود.",
             reply_markup=keyboard(
-                [("تکرار صدا تا پایان ویدئو", "sync_repeat_audio")],
-                [("بدون تکرار", "sync_once")],
+                [("🔁 تکرار صدا تا پایان ویدئو", "sync_repeat_audio", "success")],
+                [("⏭ بدون تکرار", "sync_once", "primary")],
             ),
         )
     elif audio_ms > visual_ms:
@@ -160,8 +195,8 @@ async def _after_audio_selection(message: Message, state: FSMContext):
         await message.edit_text(
             "ویدئو/GIF از فایل صوتی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا صدا تمام شود.",
             reply_markup=keyboard(
-                [("تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual")],
-                [("بدون تکرار", "sync_once")],
+                [("🔁 تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual", "success")],
+                [("⏭ بدون تکرار", "sync_once", "primary")],
             ),
         )
     else:
@@ -186,12 +221,17 @@ async def _show_summary(message: Message, state: FSMContext):
         "repeat_visual": "تکرار تصویر تا پایان موسیقی",
     }
     volume = round(float(data.get("music_volume", 1.0)) * 100)
+    trim_start = int(data.get("trim_start_ms", 0))
+    trim_end = int(data.get("trim_end_ms", data.get("audio_duration_ms", 0)))
+    audio_duration = int(data.get("audio_duration_ms", 0))
+    trim_label = "کل صدا" if trim_start == 0 and trim_end == audio_duration else (
+        f"{_format_timestamp(trim_start)} تا {_format_timestamp(trim_end)}"
+    )
     await message.edit_text(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
         f"منبع موسیقی: {html.escape(data.get('audio_name', 'فایل انتخاب‌شده'))}\n"
-        f"بازه موسیقی: {_format_timestamp(data.get('trim_start_ms', 0))} تا "
-        f"{_format_timestamp(data.get('trim_end_ms', data.get('audio_duration_ms', 0)))}\n"
+        f"بازه موسیقی: {trim_label}\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
         f"بلندی موسیقی: <b>{volume}%</b>  {_volume_meter(volume)}\n\n"
         "برای تغییر بلندی موسیقی از دکمه زیر استفاده کن؛ سپس خروجی را بساز.",
@@ -216,7 +256,7 @@ async def start(message: Message, state: FSMContext, config: Config):
     await state.set_state(ProjectFlow.visual)
     await message.answer(
         "🎬 <b>استودیوی ترکیب صدا و ویدئو</b>\n"
-        "ابتدا ویدئو یا GIF اصلی را بفرست. سپس فایل موسیقی یا ویدئویی را که صدایش را می‌خواهی ارسال کن؛ اگر ویدئو بفرستی، صدا به‌صورت خودکار استخراج می‌شود.\n\n"
+        "ابتدا ویدئو، GIF یا استیکر (ثابت یا متحرک) را بفرست. سپس فایل موسیقی، ویس یا ویدئویی را که صدایش را می‌خواهی ارسال کن؛ اگر ویدئو بفرستی، صدا به‌صورت خودکار استخراج می‌شود.\n\n"
         f"حداکثر حجم ورودی: {config.max_file_mb} مگابایت | حداکثر مدت: {config.max_seconds//60} دقیقه"
     )
 
@@ -267,7 +307,7 @@ async def change_music_volume(callback: CallbackQuery, state: FSMContext):
 @router.message(ProjectFlow.visual)
 async def receive_visual(message: Message, state: FSMContext, config: Config):
     if message.audio or message.voice:
-        await message.answer("در این مرحله فقط ویدئو یا GIF بفرست؛ موسیقی را در مرحله بعد ارسال کن.")
+        await message.answer("در این مرحله ویدئو، GIF یا استیکر بفرست؛ صدا را در مرحله بعد ارسال کن.")
         return
     if message.document:
         filename = (message.document.file_name or "").lower()
@@ -278,22 +318,40 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
     folder = Path(tempfile.mkdtemp(prefix="media_studio_"))
     try:
         path, name, mime = await _download(message, folder / "visual", config)
-        info = await probe_media(path)
-        if not info.has_video:
-            raise ValueError("فایل اول باید ویدئو یا GIF باشد.")
-        visual_duration_ms = info.video_duration_ms or info.duration_ms
+        visual_is_still = False
+        visual_is_gif = _is_gif(message, name, mime)
+        if message.sticker and message.sticker.is_video:
+            info = await probe_media(path)
+        elif message.sticker and message.sticker.is_animated:
+            converted = folder / "sticker-animation.gif"
+            await asyncio.to_thread(_convert_tgs_sticker_to_gif, path, converted)
+            path = converted
+            visual_is_gif = True
+            info = await probe_media(path)
+        elif message.sticker:
+            converted = folder / "sticker-static.png"
+            await asyncio.to_thread(_convert_static_sticker_to_png, path, converted)
+            path = converted
+            visual_is_still = True
+            info = None
+        else:
+            info = await probe_media(path)
+
+        if not visual_is_still and not info.has_video:
+            raise ValueError("فایل اول باید ویدئو، GIF یا استیکر معتبر باشد.")
+        visual_duration_ms = 0 if visual_is_still else (info.video_duration_ms or info.duration_ms)
         if visual_duration_ms > config.max_seconds * 1000:
             raise ValueError(f"مدت تصویر بیشتر از {config.max_seconds//60} دقیقه است.")
         await state.update_data(
             workspace=str(folder), visual=str(path), visual_name=name,
-            visual_is_gif=_is_gif(message, name, mime),
-            visual_info={"duration_ms": visual_duration_ms, "has_audio": info.has_audio},
+            visual_is_gif=visual_is_gif, visual_is_still=visual_is_still,
+            visual_info={"duration_ms": visual_duration_ms, "has_audio": False if visual_is_still else info.has_audio},
             music_volume=1.0,
         )
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
-            "ویدئو/GIF دریافت شد.\n"
-            "حالا صدایی را که می‌خواهی روی آن قرار بگیرد بفرست؛ می‌توانی فایل موسیقی یا یک ویدئوی دیگر ارسال کنی. "
+            "ویدئو/GIF/استیکر دریافت شد.\n"
+            "حالا فایل موسیقی، ویس تلگرام یا ویدئویی را که صدایش را می‌خواهی بفرست. "
             "اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود."
         )
     except Exception as exc:
@@ -312,6 +370,11 @@ async def receive_audio_source(message: Message, state: FSMContext, config: Conf
     try:
         data = await state.get_data()
         path, name, _ = await _download(message, _workspace(data) / "source_media", config)
+        if message.voice:
+            normalized_voice = _workspace(data) / "voice-normalized.m4a"
+            await _extract_audio(path, normalized_voice)
+            path = normalized_voice
+            name = "ویس تلگرام"
         info = await probe_media(path)
 
         if info.has_video:
@@ -341,7 +404,7 @@ async def receive_audio_source(message: Message, state: FSMContext, config: Conf
             audio_duration_ms=audio_duration_ms,
             trim_start_ms=0, trim_end_ms=audio_duration_ms,
         )
-        await _ask_trim_start(message, state)
+        await _ask_trim_range(message, state)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -361,62 +424,41 @@ def _format_timestamp(milliseconds: int) -> str:
     return f"{minutes:02d}:{seconds:02d}.{centiseconds:02d}"
 
 
-@router.message(ProjectFlow.trim_start)
-async def receive_trim_start(message: Message, state: FSMContext):
+@router.message(ProjectFlow.trim_range)
+async def receive_trim_range(message: Message, state: FSMContext):
     data = await state.get_data()
     try:
-        start_ms = parse_timestamp((message.text or "").strip())
-        if start_ms >= data["audio_duration_ms"]:
-            raise ValueError("زمان شروع باید از مدت فایل کمتر باشد.")
-        await state.update_data(trim_start_ms=start_ms)
-        await state.set_state(ProjectFlow.trim_end)
-        await message.answer(
-            f"زمان شروع ثبت شد: {_format_timestamp(start_ms)}\n"
-            "حالا زمان پایان بخش موسیقی را وارد کن."
+        start_ms, end_ms = parse_trim_range(
+            message.text or "", int(data["audio_duration_ms"])
         )
-    except ValueError as exc:
-        await message.answer(f"زمان معتبر نیست: {html.escape(str(exc))}\nنمونه: <code>00:12.35</code>")
-
-
-@router.message(ProjectFlow.trim_end)
-async def receive_trim_end(message: Message, state: FSMContext):
-    data = await state.get_data()
-    try:
-        end_ms = parse_timestamp((message.text or "").strip())
-        start_ms = int(data.get("trim_start_ms", 0))
-        validate_trim(start_ms, end_ms, int(data["audio_duration_ms"]))
-        await state.update_data(trim_end_ms=end_ms)
+        await state.update_data(trim_start_ms=start_ms, trim_end_ms=end_ms)
         await state.set_state(ProjectFlow.trim_confirm)
         duration = end_ms - start_ms
-        await message.answer(
-            "بازه انتخاب‌شده موسیقی:\n"
+        selected = "کل فایل صوتی" if start_ms == 0 and end_ms == data["audio_duration_ms"] else (
             f"شروع: <code>{_format_timestamp(start_ms)}</code>\n"
-            f"پایان: <code>{_format_timestamp(end_ms)}</code>\n"
+            f"پایان: <code>{_format_timestamp(end_ms)}</code>"
+        )
+        await message.answer(
+            f"بازه انتخاب‌شده موسیقی:\n{selected}\n"
             f"مدت قطعه: <b>{_format_timestamp(duration)}</b>\n\n"
             "این بازه را تأیید می‌کنی؟",
             reply_markup=trim_confirm_keyboard(),
         )
     except ValueError as exc:
         await message.answer(
-            f"زمان پایان معتبر نیست: {html.escape(str(exc))}\n"
-            "زمان باید بعد از شروع و داخل مدت فایل باشد. نمونه: <code>01:24.80</code>"
+            f"بازه زمانی معتبر نیست: {html.escape(str(exc))}\n\n"
+            "برای کل صدا <code>0</code> را بفرست، یا دو خط شامل زمان شروع و پایان؛ نمونه:\n"
+            "<code>1:00.00\n2:00.00</code>"
         )
 
 
-@router.callback_query(F.data == "trim_edit_start")
-async def edit_trim_start(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_start)
-    await callback.message.edit_text("زمان شروع جدید را وارد کن؛ نمونه: <code>00:12.35</code>")
-    await callback.answer()
-
-
-@router.callback_query(F.data == "trim_edit_end")
-async def edit_trim_end(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(ProjectFlow.trim_end)
-    data = await state.get_data()
+@router.callback_query(F.data == "trim_edit_range")
+async def edit_trim_range(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_range)
     await callback.message.edit_text(
-        f"زمان شروع فعلی: <code>{_format_timestamp(data.get('trim_start_ms', 0))}</code>\n"
-        "زمان پایان جدید را وارد کن؛ نمونه: <code>01:24.80</code>"
+        "بازه موردنظر از صدا را در یک پیام بفرست:\n\n"
+        "برای کل صدا <code>0</code> را بفرست، یا زمان شروع و پایان را در دو خط بنویس؛ نمونه:\n"
+        "<code>1:00.00\n2:00.00</code>"
     )
     await callback.answer()
 
@@ -486,6 +528,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         visual=Path(data["visual"]), audio=Path(data["audio"]), output=output,
         mode=data["mode"], visual_is_gif=data["visual_is_gif"],
         visual_duration_ms=visual_info["duration_ms"],
+        visual_is_still=bool(data.get("visual_is_still")),
         audio_duration_ms=data["audio_duration_ms"],
         trim_start_ms=int(data.get("trim_start_ms", 0)),
         trim_end_ms=int(data.get("trim_end_ms", data["audio_duration_ms"])),
