@@ -320,13 +320,15 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
         path, name, mime = await _download(message, folder / "visual", config)
         visual_is_still = False
         visual_is_gif = _is_gif(message, name, mime)
-        if message.sticker and message.sticker.is_animated:
+        if message.sticker and message.sticker.is_video:
+            info = await probe_media(path)
+        elif message.sticker and message.sticker.is_animated:
             converted = folder / "sticker-animation.gif"
             await asyncio.to_thread(_convert_tgs_sticker_to_gif, path, converted)
             path = converted
             visual_is_gif = True
             info = await probe_media(path)
-        elif message.sticker and not message.sticker.is_video:
+        elif message.sticker:
             converted = folder / "sticker-static.png"
             await asyncio.to_thread(_convert_static_sticker_to_png, path, converted)
             path = converted
