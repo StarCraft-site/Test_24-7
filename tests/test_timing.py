@@ -48,7 +48,11 @@ def test_parse_trim_range_accepts_two_newline_separated_timestamps():
     assert parse_trim_range("1:00.00\n2:00.00", 180000) == (60000, 120000)
 
 
-@pytest.mark.parametrize("value", ["", "1:00.00", "0\n2:00.00", "2:00.00\n1:00.00", "0\n0"])
+@pytest.mark.parametrize("value", ["", "1:00.00", "2:00.00\n1:00.00", "0\n0"])
 def test_parse_trim_range_rejects_invalid_input(value):
     with pytest.raises(ValueError):
         parse_trim_range(value, 180000)
+
+
+def test_parse_trim_range_can_start_at_zero_when_an_end_is_explicit():
+    assert parse_trim_range("0\n2:00.00", 180000) == (0, 120000)
