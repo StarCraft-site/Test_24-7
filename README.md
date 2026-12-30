@@ -39,3 +39,8 @@ python -m py_compile main.py app/*.py app/media/*.py
 
 
 استیکر ثابت برای مدت بخش صوتی به یک تصویر ویدیویی با پس‌زمینه سفید تبدیل می‌شود؛ استیکر متحرک TGS به GIF و استیکر ویدیویی WEBM مستقیماً به ویدئو تبدیل می‌شود.
+
+
+## Cinematic visual effects
+
+The project summary is sent as the caption of a single preview-photo message. The first video frame is extracted and rendered with the selected look; selecting another look refreshes that same photo and caption. The effect menu contains six looks (Midnight Blue, Vintage Film, Dreamy Blur, Cinematic Teal & Dark, Slow Shutter / Motion Blur, and Bleach Bypass / Silver Screen), plus **None** to return to the unfiltered source. The same FFmpeg filter implementation is used for preview and final video rendering. The effects are mutually exclusive and have no intensity controls. The effects screen includes a back button to return to the project summary.
