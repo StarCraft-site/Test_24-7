@@ -19,7 +19,7 @@ from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
-from app.media.timing import parse_timestamp, validate_trim
+from app.media.timing import parse_timestamp, parse_trim_range, validate_trim
 from app.states import ProjectFlow
 
 log = logging.getLogger("media-studio")
