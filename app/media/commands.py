@@ -25,7 +25,9 @@ def build_render_command(settings: RenderSettings) -> list[str]:
 
     args = ["-y", "-hide_banner", "-nostdin"]
     repeat_visual = timeline == "audio" and settings.sync_mode == "repeat_visual"
-    if repeat_visual or settings.visual_is_gif:
+    if settings.visual_is_still:
+        args += ["-loop", "1", "-framerate", "30"]
+    elif repeat_visual or settings.visual_is_gif:
         args += ["-stream_loop", "-1"]
     args += ["-i", str(settings.visual)]
     if settings.mode in {"replace", "mix"}:
