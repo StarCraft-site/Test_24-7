@@ -13,8 +13,7 @@ from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
 from app.keyboards import (audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard,
-                           rain_audio_keyboard, rain_visual_keyboard, rain_intensity_keyboard,
-                           trim_confirm_keyboard)
+                           music_volume_keyboard, trim_confirm_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
@@ -166,6 +165,11 @@ async def _after_audio_selection(message: Message, state: FSMContext):
         await _show_summary(message, state)
 
 
+def _volume_meter(value: int) -> str:
+    filled = max(0, min(10, round(value / 20)))
+    return "▰" * filled + "▱" * (10 - filled)
+
+
 async def _show_summary(message: Message, state: FSMContext):
     data = await state.get_data()
     mode_labels = {
@@ -177,19 +181,16 @@ async def _show_summary(message: Message, state: FSMContext):
         "repeat_audio": "تکرار موسیقی تا پایان تصویر",
         "repeat_visual": "تکرار تصویر تا پایان موسیقی",
     }
+    volume = round(float(data.get("music_volume", 1.0)) * 100)
     await message.answer(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
-        f"تشخیص صدا: {'صدای ویدئو موجود است' if data.get('visual_info', {}).get('has_audio') else 'ویدئو صدای اصلی ندارد'}\n"
-        f"بازه موسیقی: {_format_timestamp(data.get('trim_start_ms', 0))} تا {_format_timestamp(data.get('trim_end_ms', data.get('audio_duration_ms', 0)))}\n"
+        f"منبع موسیقی: {html.escape(data.get('audio_name', 'فایل انتخاب‌شده'))}\n"
+        f"بازه موسیقی: {_format_timestamp(data.get('trim_start_ms', 0))} تا "
+        f"{_format_timestamp(data.get('trim_end_ms', data.get('audio_duration_ms', 0)))}\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
-        + (f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%  (/musicvol 80 برای تغییر)\n"
-           if data["mode"] in {"replace", "mix"} else "")
-        + (f"بلندی صدای ویدئو: {data.get('original_volume', 1.0)*100:.0f}%  (/videovol 80 برای تغییر)\n"
-           if data["mode"] == "mix" and data.get("visual_info", {}).get("has_audio") else "")
-        + f"\nافکت بصری باران: {data.get('rain_visual_label', 'خاموش')} | شدت {data.get('rain_visual_intensity', 3)}"
-        + f"\nافکت صوتی باران: {data.get('rain_audio_label', 'خاموش')} | شدت {data.get('rain_audio_intensity', 3)}"
-        + "\n\nبرای ساخت خروجی تأیید کن.",
+        f"بلندی موسیقی: <b>{volume}%</b>  {_volume_meter(volume)}\n\n"
+        "برای تغییر بلندی موسیقی از دکمه زیر استفاده کن؛ سپس خروجی را بساز.",
         reply_markup=confirm_keyboard(),
     )
 
@@ -224,31 +225,47 @@ async def cancel(message: Message, state: FSMContext):
     await message.answer("پروژه یا پردازش لغو شد و فایل‌های موقت پاک شدند. برای شروع دوباره /start را بزن.")
 
 
-@router.message(Command("musicvol"))
-async def music_volume(message: Message, state: FSMContext):
-    try:
-        value = int(message.text.split(maxsplit=1)[1])
-        if not 0 <= value <= 200:
-            raise ValueError
-        await state.update_data(music_volume=value / 100)
-        await message.answer(f"بلندی موسیقی روی {value}% تنظیم شد.")
-        await _refresh_summary_if_ready(message, state)
-    except (ValueError, IndexError):
-        await message.answer("فرمت: <code>/musicvol 80</code> (از ۰ تا ۲۰۰)")
+@router.callback_query(F.data == "music_volume_menu")
+async def open_music_volume(callback: CallbackQuery, state: FSMContext):
+    await _show_music_volume(callback.message, state)
+    await callback.answer()
 
 
-@router.message(Command("videovol"))
-async def original_volume(message: Message, state: FSMContext):
-    try:
-        value = int(message.text.split(maxsplit=1)[1])
-        data = await state.get_data()
-        if not 0 <= value <= 200 or not data.get("visual_info", {}).get("has_audio"):
-            raise ValueError
-        await state.update_data(original_volume=value / 100)
-        await message.answer(f"بلندی صدای اصلی روی {value}% تنظیم شد.")
-        await _refresh_summary_if_ready(message, state)
-    except (ValueError, IndexError):
-        await message.answer("فرمت: <code>/videovol 100</code> (از ۰ تا ۲۰۰؛ فقط وقتی ویدئوی اصلی صدا دارد)")
+async def _show_music_volume(message: Message, state: FSMContext):
+    data = await state.get_data()
+    value = max(0, min(200, round(float(data.get("music_volume", 1.0)) * 100)))
+    level = "بی‌صدا" if value == 0 else "ملایم" if value < 60 else "متعادل" if value <= 110 else "تقویت‌شده"
+    await message.edit_text(
+        "🎚 <b>تنظیم بلندی موسیقی</b>\n\n"
+        f"<b>{value}%</b>  {_volume_meter(value)}\n"
+        f"وضعیت: {level}\n\n"
+        "با دکمه‌های ۵ درصدی دقیق تنظیم کن یا یکی از مقدارهای آماده را انتخاب کن.\n"
+        "۱۰۰٪ مقدار عادی موسیقی است.",
+        reply_markup=music_volume_keyboard(),
+    )
+
+
+@router.callback_query(F.data.startswith("music_volume_"))
+async def change_music_volume(callback: CallbackQuery, state: FSMContext):
+    action = callback.data.removeprefix("music_volume_")
+    data = await state.get_data()
+    current = round(float(data.get("music_volume", 1.0)) * 100)
+    if action == "down":
+        value = max(0, current - 5)
+    elif action == "up":
+        value = min(200, current + 5)
+    elif action.isdigit() and int(action) in {50, 75, 100, 125, 150, 200}:
+        value = int(action)
+    elif action == "back":
+        await _show_summary(callback.message, state)
+        await callback.answer()
+        return
+    else:
+        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        return
+    await state.update_data(music_volume=value / 100)
+    await _show_music_volume(callback.message, state)
+    await callback.answer(f"بلندی موسیقی: {value}%")
 
 
 @router.message(ProjectFlow.visual)
@@ -275,10 +292,7 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
             workspace=str(folder), visual=str(path), visual_name=name,
             visual_is_gif=_is_gif(message, name, mime),
             visual_info={"duration_ms": visual_duration_ms, "has_audio": info.has_audio},
-            music_volume=1.0, original_volume=1.0,
-            rain_visual="", rain_visual_intensity=3,
-            rain_audio="", rain_audio_intensity=3,
-            rain_visual_label="خاموش", rain_audio_label="خاموش",
+            music_volume=1.0,
         )
         await state.set_state(ProjectFlow.audio_source)
         await message.answer("ویدئو/GIF دریافت شد. منبع صدا را انتخاب کن:", reply_markup=audio_source_keyboard())
@@ -464,85 +478,6 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 
 
 
-RAIN_VISUAL_LABELS = {
-    "soft": "باران ملایم", "normal": "باران معمولی", "heavy": "باران شدید",
-    "torrential": "باران سیل‌آسا", "cinematic": "باران سینمایی",
-}
-RAIN_AUDIO_LABELS = {
-    "soft": "باران ملایم", "normal": "باران معمولی", "heavy": "باران شدید",
-    "torrential": "باران سیل‌آسا", "roof": "باران روی سقف",
-    "thunder": "باران و رعدوبرق",
-}
-
-
-@router.callback_query(F.data == "rain_audio_menu")
-async def open_rain_audio(callback: CallbackQuery):
-    await callback.message.edit_text("🔊 نوع افکت صوتی باران را انتخاب کن:", reply_markup=rain_audio_keyboard())
-    await callback.answer()
-
-
-@router.callback_query(F.data == "rain_visual_menu")
-async def open_rain_visual(callback: CallbackQuery):
-    await callback.message.edit_text("🌧 نوع افکت تصویری باران را انتخاب کن:", reply_markup=rain_visual_keyboard())
-    await callback.answer()
-
-
-@router.callback_query(F.data.in_({"rain_audio_off", "rain_audio_soft", "rain_audio_normal", "rain_audio_heavy", "rain_audio_torrential", "rain_audio_roof", "rain_audio_thunder"}))
-async def choose_rain_audio(callback: CallbackQuery, state: FSMContext):
-    choice = callback.data.removeprefix("rain_audio_")
-    if choice == "off":
-        await state.update_data(rain_audio="", rain_audio_label="خاموش")
-        await callback.message.edit_text("افکت صوتی باران خاموش شد.")
-        await _show_summary(callback.message, state)
-    elif choice in RAIN_AUDIO_LABELS:
-        await state.update_data(rain_audio=choice, rain_audio_label=RAIN_AUDIO_LABELS[choice])
-        await callback.message.edit_text(f"شدت {RAIN_AUDIO_LABELS[choice]} را انتخاب کن:", reply_markup=rain_intensity_keyboard("audio"))
-    else:
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
-        return
-    await callback.answer()
-
-
-@router.callback_query(F.data.in_({"rain_visual_off", "rain_visual_soft", "rain_visual_normal", "rain_visual_heavy", "rain_visual_torrential", "rain_visual_cinematic"}))
-async def choose_rain_visual(callback: CallbackQuery, state: FSMContext):
-    choice = callback.data.removeprefix("rain_visual_")
-    if choice == "off":
-        await state.update_data(rain_visual="", rain_visual_label="خاموش")
-        await callback.message.edit_text("افکت تصویری باران خاموش شد.")
-        await _show_summary(callback.message, state)
-    elif choice in RAIN_VISUAL_LABELS:
-        await state.update_data(rain_visual=choice, rain_visual_label=RAIN_VISUAL_LABELS[choice])
-        await callback.message.edit_text(f"شدت {RAIN_VISUAL_LABELS[choice]} را انتخاب کن:", reply_markup=rain_intensity_keyboard("visual"))
-    else:
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
-        return
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("rain_audio_intensity_"))
-async def set_rain_audio_intensity(callback: CallbackQuery, state: FSMContext):
-    value = int(callback.data.rsplit("_", 1)[1])
-    await state.update_data(rain_audio_intensity=value)
-    await callback.message.edit_text(f"شدت افکت صوتی روی {value} از ۵ تنظیم شد.")
-    await _show_summary(callback.message, state)
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("rain_visual_intensity_"))
-async def set_rain_visual_intensity(callback: CallbackQuery, state: FSMContext):
-    value = int(callback.data.rsplit("_", 1)[1])
-    await state.update_data(rain_visual_intensity=value)
-    await callback.message.edit_text(f"شدت افکت تصویری روی {value} از ۵ تنظیم شد.")
-    await _show_summary(callback.message, state)
-    await callback.answer()
-
-
-@router.callback_query(F.data == "rain_back")
-async def rain_back(callback: CallbackQuery, state: FSMContext):
-    await _show_summary(callback.message, state)
-    await callback.answer()
-
-
 @router.callback_query(F.data == "cancel_project")
 async def cancel_project(callback: CallbackQuery, state: FSMContext):
     await _stop_active(callback.from_user.id)
@@ -572,12 +507,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         trim_start_ms=0, trim_end_ms=data["audio_duration_ms"],
         sync_mode=data.get("sync_mode", "once"),
         music_volume=float(data.get("music_volume", 1)),
-        original_volume=float(data.get("original_volume", 1)),
         original_has_audio=visual_info["has_audio"],
-        rain_visual=data.get("rain_visual", ""),
-        rain_visual_intensity=int(data.get("rain_visual_intensity", 3)),
-        rain_audio=data.get("rain_audio", ""),
-        rain_audio_intensity=int(data.get("rain_audio_intensity", 3)),
     )
     status = callback.message
     current_task = asyncio.current_task()
@@ -641,6 +571,6 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
 async def fallback(message: Message):
     await message.answer(
         "برای ساخت پروژه /start را بزن.\n"
-        "تنظیم بلندی صدا: <code>/musicvol 80</code>، <code>/videovol 100</code>، "
+        "برای تنظیم بلندی موسیقی از دکمه تنظیم صدا در خلاصه پروژه استفاده کن. "
         "لغو: <code>/cancel</code>"
     )
