@@ -572,7 +572,7 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
 async def cancel_project(callback: CallbackQuery, state: FSMContext):
     await _stop_active(callback.from_user.id)
     await _cleanup(state, callback.from_user.id)
-    await callback.message.edit_text("پروژه لغو شد و فایل‌های موقت پاک شدند.")
+    await callback.message.edit_caption("پروژه لغو شد و فایل‌های موقت پاک شدند.")
     await callback.answer()
 
 
