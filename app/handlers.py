@@ -13,11 +13,13 @@ from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
 from app.keyboards import (audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard,
-                           rain_audio_keyboard, rain_visual_keyboard, rain_intensity_keyboard)
+                           rain_audio_keyboard, rain_visual_keyboard, rain_intensity_keyboard,
+                           trim_confirm_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
+from app.media.timing import parse_timestamp, validate_trim
 from app.states import ProjectFlow
 
 log = logging.getLogger("media-studio")
@@ -118,6 +120,15 @@ async def _stop_active(uid: int):
             pass
 
 
+async def _ask_trim_start(message: Message, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_start)
+    await message.answer(
+        "زمان شروع بخش موردنظر موسیقی را وارد کن.\n"
+        "نمونه: <code>00:12.35</code> یا <code>01:02:03.45</code>\n"
+        "برای استفاده از کل فایل، عدد <code>0</code> را بفرست."
+    )
+
+
 async def _ask_mode(message: Message, state: FSMContext):
     data = await state.get_data()
     if data.get("visual_is_gif") or not data.get("visual_info", {}).get("has_audio"):
@@ -131,7 +142,7 @@ async def _ask_mode(message: Message, state: FSMContext):
 async def _after_audio_selection(message: Message, state: FSMContext):
     data = await state.get_data()
     visual_ms = data["visual_info"]["duration_ms"]
-    audio_ms = data["audio_duration_ms"]
+    audio_ms = data["trim_end_ms"] - data["trim_start_ms"]
     if audio_ms < visual_ms:
         await state.set_state(ProjectFlow.audio_source)
         await message.answer(
@@ -170,6 +181,7 @@ async def _show_summary(message: Message, state: FSMContext):
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
         f"تشخیص صدا: {'صدای ویدئو موجود است' if data.get('visual_info', {}).get('has_audio') else 'ویدئو صدای اصلی ندارد'}\n"
+        f"بازه موسیقی: {_format_timestamp(data.get('trim_start_ms', 0))} تا {_format_timestamp(data.get('trim_end_ms', data.get('audio_duration_ms', 0)))}\n"
         f"هماهنگی مدت: {sync_labels[data.get('sync_mode', 'once')]}\n"
         + (f"بلندی موسیقی: {data.get('music_volume', 1.0)*100:.0f}%  (/musicvol 80 برای تغییر)\n"
            if data["mode"] in {"replace", "mix"} else "")
@@ -297,8 +309,9 @@ async def receive_audio(message: Message, state: FSMContext, config: Config):
         audio_duration_ms = info.audio_duration_ms or info.duration_ms
         if audio_duration_ms > config.max_seconds * 1000:
             raise ValueError(f"مدت موسیقی بیشتر از {config.max_seconds//60} دقیقه است.")
-        await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=audio_duration_ms)
-        await _ask_mode(message, state)
+        await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=audio_duration_ms,
+                               trim_start_ms=0, trim_end_ms=audio_duration_ms)
+        await _ask_trim_start(message, state)
     except Exception as exc:
         await message.answer(f"دریافت موسیقی ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
 
@@ -325,8 +338,10 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
         await state.update_data(
             audio=str(audio_path), audio_name=f"صدای استخراج‌شده از {name}",
             audio_duration_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
+            trim_start_ms=0,
+            trim_end_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
         )
-        await _ask_mode(message, state)
+        await _ask_trim_start(message, state)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -334,6 +349,83 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
     finally:
         if active_jobs.get(uid) is task:
             active_jobs.pop(uid, None)
+
+
+def _format_timestamp(milliseconds: int) -> str:
+    total_cs = milliseconds // 10
+    hours, remainder = divmod(total_cs, 360000)
+    minutes, remainder = divmod(remainder, 6000)
+    seconds, centiseconds = divmod(remainder, 100)
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{centiseconds:02d}"
+    return f"{minutes:02d}:{seconds:02d}.{centiseconds:02d}"
+
+
+@router.message(ProjectFlow.trim_start)
+async def receive_trim_start(message: Message, state: FSMContext):
+    data = await state.get_data()
+    try:
+        start_ms = parse_timestamp((message.text or "").strip())
+        if start_ms >= data["audio_duration_ms"]:
+            raise ValueError("زمان شروع باید از مدت فایل کمتر باشد.")
+        await state.update_data(trim_start_ms=start_ms)
+        await state.set_state(ProjectFlow.trim_end)
+        await message.answer(
+            f"زمان شروع ثبت شد: {_format_timestamp(start_ms)}\n"
+            "حالا زمان پایان بخش موسیقی را وارد کن."
+        )
+    except ValueError as exc:
+        await message.answer(f"زمان معتبر نیست: {html.escape(str(exc))}\nنمونه: <code>00:12.35</code>")
+
+
+@router.message(ProjectFlow.trim_end)
+async def receive_trim_end(message: Message, state: FSMContext):
+    data = await state.get_data()
+    try:
+        end_ms = parse_timestamp((message.text or "").strip())
+        start_ms = int(data.get("trim_start_ms", 0))
+        validate_trim(start_ms, end_ms, int(data["audio_duration_ms"]))
+        await state.update_data(trim_end_ms=end_ms)
+        await state.set_state(ProjectFlow.trim_confirm)
+        duration = end_ms - start_ms
+        await message.answer(
+            "بازه انتخاب‌شده موسیقی:\n"
+            f"شروع: <code>{_format_timestamp(start_ms)}</code>\n"
+            f"پایان: <code>{_format_timestamp(end_ms)}</code>\n"
+            f"مدت قطعه: <b>{_format_timestamp(duration)}</b>\n\n"
+            "این بازه را تأیید می‌کنی؟",
+            reply_markup=trim_confirm_keyboard(),
+        )
+    except ValueError as exc:
+        await message.answer(
+            f"زمان پایان معتبر نیست: {html.escape(str(exc))}\n"
+            "زمان باید بعد از شروع و داخل مدت فایل باشد. نمونه: <code>01:24.80</code>"
+        )
+
+
+@router.callback_query(F.data == "trim_edit_start")
+async def edit_trim_start(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_start)
+    await callback.message.edit_text("زمان شروع جدید را وارد کن؛ نمونه: <code>00:12.35</code>")
+    await callback.answer()
+
+
+@router.callback_query(F.data == "trim_edit_end")
+async def edit_trim_end(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.trim_end)
+    data = await state.get_data()
+    await callback.message.edit_text(
+        f"زمان شروع فعلی: <code>{_format_timestamp(data.get('trim_start_ms', 0))}</code>\n"
+        "زمان پایان جدید را وارد کن؛ نمونه: <code>01:24.80</code>"
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "trim_confirm")
+async def confirm_trim(callback: CallbackQuery, state: FSMContext):
+    await callback.message.edit_text("بازه زمانی موسیقی تأیید شد.")
+    await _ask_mode(callback.message, state)
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("mode_"))
@@ -495,7 +587,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await status.edit_text("در حال آماده‌سازی دستور پردازش…")
         command = build_render_command(settings)
         duration_ms = (
-            data["audio_duration_ms"]
+            data["trim_end_ms"] - data["trim_start_ms"]
             if data.get("sync_mode") == "repeat_visual"
             else visual_info["duration_ms"]
         )
