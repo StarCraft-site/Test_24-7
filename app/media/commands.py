@@ -1,5 +1,5 @@
 from .models import RenderSettings
-from .timing import resolve_timeline
+from .timing import resolve_timeline, validate_trim
 
 
 RAIN_AUDIO = {
@@ -49,7 +49,10 @@ def _rain_video_filter(kind: str, intensity: int) -> str:
     return result
 
 def build_render_command(settings: RenderSettings) -> list[str]:
-    clip_ms = settings.audio_duration_ms
+    trim_start_ms, trim_end_ms = validate_trim(
+        settings.trim_start_ms, settings.trim_end_ms, settings.audio_duration_ms
+    )
+    clip_ms = trim_end_ms - trim_start_ms
     timeline, duration_ms = resolve_timeline(
         settings.visual_duration_ms, clip_ms, settings.sync_mode
     )
@@ -86,7 +89,8 @@ def build_render_command(settings: RenderSettings) -> list[str]:
     graph = []
     audio_labels = []
     if settings.mode in {"replace", "mix"}:
-        music = f"[1:a]volume={settings.music_volume:g}"
+        music = (f"[1:a]atrim=start={_seconds(trim_start_ms)}:end={_seconds(trim_end_ms)},"
+                 f"asetpts=PTS-STARTPTS,volume={settings.music_volume:g}")
         if settings.sync_mode == "repeat_audio" and clip_ms < settings.visual_duration_ms:
             music += f",aresample=48000,aloop=loop=-1:size={round(clip_ms * 48)}"
         graph.append(music + "[music]")
