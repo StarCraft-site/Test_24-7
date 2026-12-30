@@ -5,12 +5,12 @@ Replace the prototype in `StarCraft-site/Test_24-7` with a reliable Persian Tele
 
 ## Goals
 - Accept a primary video or GIF, then a separate audio file or a second video containing an audio stream.
-- Support replacing original video audio, mixing original audio with music, keeping original audio, and muting it.
+- Support replacing original video audio or mixing original audio with music; keep original audio at its native level in mix mode.
 - Convert GIF to MP4 and loop the visual source when it is shorter than the chosen audio timeline.
 - Offer an independent loop-until-end choice whenever either side is shorter: repeat audio when audio is shorter than the visual, or repeat video/GIF when the visual is shorter than audio.
 - Trim the selected audio source by manually entered start/end timestamps with centisecond precision (e.g. `00:12.35`), independent of duration synchronization.
 - Validate timestamps against the source duration and allow correction before rendering.
-- Provide independent volume controls, optional fade-in/fade-out, cancellation, progress reporting, and cleanup.
+- Provide a dedicated inline music-volume panel with 5% fine adjustments and preset levels from 0% to 200%, cancellation, progress reporting, and cleanup.
 - Handle missing audio streams, malformed media, FFmpeg errors, Telegram limits, and concurrent requests safely.
 
 ## Non-goals
@@ -28,7 +28,7 @@ Replace the prototype in `StarCraft-site/Test_24-7` with a reliable Persian Tele
    - audio shorter: use once / repeat audio until visual ends;
    - visual shorter: use once / repeat visual until audio ends.
    These controls are not part of trimming.
-7. User may set music and original-video volume, and optional fade durations.
+7. User may adjust music volume in the inline panel; original-video audio stays at its native level.
 8. Show a final summary and explicit render confirmation.
 9. Render with FFmpeg, update real progress, support `/cancel`, send MP4, and remove temporary files.
 
@@ -46,7 +46,7 @@ Replace the prototype in `StarCraft-site/Test_24-7` with a reliable Persian Tele
 ## Defaults and implementation calls
 - Persian UI, concise labels, inline buttons, and no required slash commands except `/start` and `/cancel`.
 - Timestamp format accepts `HH:MM:SS.xx` and `MM:SS.xx`; output values are validated and represented as integer milliseconds internally.
-- Default volumes: 100%; default fades: off.
+- Default music volume: 100%; original-video audio in mix mode remains at native level.
 - Default synchronization: do not repeat; user must explicitly choose looping when prompted.
 - Default output: MP4, H.264 video, AAC audio, yuv420p, faststart; quality preset configurable by environment.
 - Telegram Bot API hosted file transfer limits apply; configurable input cap defaults conservatively to 20 MB, and output is capped below 50 MB. These are platform limits, not FFmpeg limits.
