@@ -7,4 +7,3 @@ class ProjectFlow(StatesGroup):
     mode = State()
     trim_range = State()
     trim_confirm = State()
-    effects = State()
