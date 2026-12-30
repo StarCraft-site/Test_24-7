@@ -21,7 +21,18 @@ def settings(**overrides):
 
 def test_repeat_audio_loops_trimmed_audio_to_visual_duration():
     command = build_render_command(settings())
+    assert any("atrim=start=0.000:end=4.000" in part for part in command)
     assert any("aloop=loop=-1:size=192000" in part for part in command)
+    assert command[command.index("-t") + 1] == "10.000"
+
+
+def test_manual_trim_changes_effective_audio_duration_and_start_offset():
+    command = build_render_command(settings(
+        audio_duration_ms=20000, trim_start_ms=5000, trim_end_ms=15000,
+        visual_duration_ms=4000, sync_mode="repeat_visual",
+    ))
+    graph = command[command.index("-filter_complex") + 1]
+    assert "atrim=start=5.000:end=15.000" in graph
     assert command[command.index("-t") + 1] == "10.000"
 
 
