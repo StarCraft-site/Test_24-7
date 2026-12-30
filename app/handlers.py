@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from app.config import Config
-from app.keyboards import (audio_source_keyboard, confirm_keyboard, keyboard, mode_keyboard,
+from app.keyboards import (confirm_keyboard, keyboard, mode_keyboard,
                            music_volume_keyboard, trim_confirm_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
@@ -37,6 +37,10 @@ def _file_info(message: Message):
         item, default = message.animation, "animation.mp4"
     elif message.audio:
         item, default = message.audio, "audio.mp3"
+    elif message.voice:
+        item, default = message.voice, "voice.ogg"
+    elif message.video_note:
+        item, default = message.video_note, "video_note.mp4"
     elif message.document:
         item, default = message.document, "media.bin"
     else:
@@ -135,7 +139,7 @@ async def _ask_mode(message: Message, state: FSMContext):
         await _after_audio_selection(message, state)
     else:
         await state.set_state(ProjectFlow.mode)
-        await message.answer("صدای ویدئوی اصلی چطور مدیریت شود؟", reply_markup=mode_keyboard())
+        await message.edit_text("صدای ویدئوی اصلی چطور مدیریت شود؟", reply_markup=mode_keyboard())
 
 
 async def _after_audio_selection(message: Message, state: FSMContext):
@@ -144,7 +148,7 @@ async def _after_audio_selection(message: Message, state: FSMContext):
     audio_ms = data["trim_end_ms"] - data["trim_start_ms"]
     if audio_ms < visual_ms:
         await state.set_state(ProjectFlow.audio_source)
-        await message.answer(
+        await message.edit_text(
             "فایل صوتی از ویدئو کوتاه‌تر است. اگر بخواهی، صدا تا پایان ویدئو تکرار می‌شود.",
             reply_markup=keyboard(
                 [("تکرار صدا تا پایان ویدئو", "sync_repeat_audio")],
@@ -153,7 +157,7 @@ async def _after_audio_selection(message: Message, state: FSMContext):
         )
     elif audio_ms > visual_ms:
         await state.set_state(ProjectFlow.audio_source)
-        await message.answer(
+        await message.edit_text(
             "ویدئو/GIF از فایل صوتی کوتاه‌تر است. اگر بخواهی، تصویر از ابتدا تکرار می‌شود تا صدا تمام شود.",
             reply_markup=keyboard(
                 [("تکرار ویدئو/GIF تا پایان صدا", "sync_repeat_visual")],
@@ -182,7 +186,7 @@ async def _show_summary(message: Message, state: FSMContext):
         "repeat_visual": "تکرار تصویر تا پایان موسیقی",
     }
     volume = round(float(data.get("music_volume", 1.0)) * 100)
-    await message.answer(
+    await message.edit_text(
         "📋 <b>خلاصه پروژه</b>\n"
         f"حالت صدا: {mode_labels[data['mode']]}\n"
         f"منبع موسیقی: {html.escape(data.get('audio_name', 'فایل انتخاب‌شده'))}\n"
@@ -212,7 +216,7 @@ async def start(message: Message, state: FSMContext, config: Config):
     await state.set_state(ProjectFlow.visual)
     await message.answer(
         "🎬 <b>استودیوی ترکیب صدا و ویدئو</b>\n"
-        "ابتدا ویدئو یا GIF اصلی را بفرست. سپس می‌توانی فایل موسیقی جداگانه یا ویدئوی دوم را برای استخراج صدا ارسال کنی.\n\n"
+        "ابتدا ویدئو یا GIF اصلی را بفرست. سپس فایل موسیقی یا ویدئویی را که صدایش را می‌خواهی ارسال کن؛ اگر ویدئو بفرستی، صدا به‌صورت خودکار استخراج می‌شود.\n\n"
         f"حداکثر حجم ورودی: {config.max_file_mb} مگابایت | حداکثر مدت: {config.max_seconds//60} دقیقه"
     )
 
@@ -239,8 +243,7 @@ async def _show_music_volume(message: Message, state: FSMContext):
         "🎚 <b>تنظیم بلندی موسیقی</b>\n\n"
         f"<b>{value}%</b>  {_volume_meter(value)}\n"
         f"وضعیت: {level}\n\n"
-        "با دکمه‌های ۵ درصدی دقیق تنظیم کن یا یکی از مقدارهای آماده را انتخاب کن.\n"
-        "۱۰۰٪ مقدار عادی موسیقی است.",
+        "یکی از چهار سطح بلندی موسیقی را انتخاب کن.",
         reply_markup=music_volume_keyboard(),
     )
 
@@ -250,14 +253,9 @@ async def change_music_volume(callback: CallbackQuery, state: FSMContext):
     action = callback.data.removeprefix("music_volume_")
     data = await state.get_data()
     current = round(float(data.get("music_volume", 1.0)) * 100)
-    if action == "down":
-        value = max(0, current - 5)
-    elif action == "up":
-        value = min(200, current + 5)
-    elif action.isdigit() and int(action) in {50, 75, 100, 125, 150, 200}:
+    if action.isdigit() and int(action) in {50, 100, 150, 200}:
         value = int(action)
     elif action == "back":
-        await callback.message.edit_text("تنظیم بلندی موسیقی ذخیره شد.")
         await _show_summary(callback.message, state)
         await callback.answer()
         return
@@ -296,43 +294,18 @@ async def receive_visual(message: Message, state: FSMContext, config: Config):
             music_volume=1.0,
         )
         await state.set_state(ProjectFlow.audio_source)
-        await message.answer("ویدئو/GIF دریافت شد. منبع صدا را انتخاب کن:", reply_markup=audio_source_keyboard())
+        await message.answer(
+            "ویدئو/GIF دریافت شد.\n"
+            "حالا صدایی را که می‌خواهی روی آن قرار بگیرد بفرست؛ می‌توانی فایل موسیقی یا یک ویدئوی دیگر ارسال کنی. "
+            "اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود."
+        )
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
         await message.answer(f"دریافت فایل ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
 
 
-@router.callback_query(F.data.in_({"source_audio", "source_video"}))
-async def choose_source(callback: CallbackQuery, state: FSMContext):
-    if callback.data == "source_audio":
-        await state.set_state(ProjectFlow.audio_file)
-        await callback.message.edit_text("فایل موسیقی را بفرست (MP3، WAV، M4A، OGG و فرمت‌های پشتیبانی‌شده).")
-    else:
-        await state.set_state(ProjectFlow.source_video)
-        await callback.message.edit_text("ویدئوی دوم را بفرست. صدای اولین ترک صوتی آن استخراج می‌شود.")
-    await callback.answer()
-
-
-@router.message(ProjectFlow.audio_file)
-async def receive_audio(message: Message, state: FSMContext, config: Config):
-    data = await state.get_data()
-    try:
-        path, name, _ = await _download(message, _workspace(data) / "audio", config)
-        info = await probe_media(path)
-        if not info.has_audio:
-            raise ValueError("فایل انتخاب‌شده ترک صوتی ندارد.")
-        audio_duration_ms = info.audio_duration_ms or info.duration_ms
-        if audio_duration_ms > config.max_seconds * 1000:
-            raise ValueError(f"مدت موسیقی بیشتر از {config.max_seconds//60} دقیقه است.")
-        await state.update_data(audio=str(path), audio_name=name, audio_duration_ms=audio_duration_ms,
-                               trim_start_ms=0, trim_end_ms=audio_duration_ms)
-        await _ask_trim_start(message, state)
-    except Exception as exc:
-        await message.answer(f"دریافت موسیقی ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
-
-
-@router.message(ProjectFlow.source_video)
-async def receive_source_video(message: Message, state: FSMContext, config: Config):
+@router.message(ProjectFlow.audio_source)
+async def receive_audio_source(message: Message, state: FSMContext, config: Config):
     uid = message.from_user.id
     task = asyncio.current_task()
     if uid in active_jobs:
@@ -341,26 +314,41 @@ async def receive_source_video(message: Message, state: FSMContext, config: Conf
     active_jobs[uid] = task
     try:
         data = await state.get_data()
-        path, name, _ = await _download(message, _workspace(data) / "source_video", config)
+        path, name, _ = await _download(message, _workspace(data) / "source_media", config)
         info = await probe_media(path)
-        if not info.has_video or not info.has_audio:
-            raise ValueError("ویدئوی دوم باید تصویر و حداقل یک ترک صوتی داشته باشد.")
-        if info.duration_ms > config.max_seconds * 1000:
-            raise ValueError(f"مدت فایل بیشتر از {config.max_seconds//60} دقیقه است.")
-        audio_path = _workspace(data) / "extracted_audio.m4a"
-        await _extract_audio(path, audio_path)
-        audio_info = await probe_media(audio_path)
+
+        if info.has_video:
+            if not info.has_audio:
+                raise ValueError("این ویدئو ترک صوتی ندارد؛ فایل موسیقی یا ویدئوی دارای صدا بفرست.")
+            if info.duration_ms > config.max_seconds * 1000:
+                raise ValueError(f"مدت فایل بیشتر از {config.max_seconds//60} دقیقه است.")
+            audio_path = _workspace(data) / "extracted_audio.m4a"
+            await _extract_audio(path, audio_path)
+            audio_info = await probe_media(audio_path)
+            audio_duration_ms = audio_info.audio_duration_ms or audio_info.duration_ms
+            audio_name = f"صدای استخراج‌شده از {name}"
+        elif info.has_audio:
+            audio_path = path
+            audio_duration_ms = info.audio_duration_ms or info.duration_ms
+            audio_name = name
+        else:
+            raise ValueError("فایل ارسالی نه صدای قابل‌استفاده دارد و نه ویدئوی دارای صداست.")
+
+        if audio_duration_ms <= 0:
+            raise ValueError("مدت صدای فایل قابل تشخیص نیست.")
+        if audio_duration_ms > config.max_seconds * 1000:
+            raise ValueError(f"مدت موسیقی بیشتر از {config.max_seconds//60} دقیقه است.")
+
         await state.update_data(
-            audio=str(audio_path), audio_name=f"صدای استخراج‌شده از {name}",
-            audio_duration_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
-            trim_start_ms=0,
-            trim_end_ms=audio_info.audio_duration_ms or audio_info.duration_ms,
+            audio=str(audio_path), audio_name=audio_name,
+            audio_duration_ms=audio_duration_ms,
+            trim_start_ms=0, trim_end_ms=audio_duration_ms,
         )
         await _ask_trim_start(message, state)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        await message.answer(f"استخراج صدا ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
+        await message.answer(f"دریافت منبع صدا ناموفق بود: <code>{html.escape(str(exc)[:500])}</code>")
     finally:
         if active_jobs.get(uid) is task:
             active_jobs.pop(uid, None)
@@ -438,7 +426,6 @@ async def edit_trim_end(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "trim_confirm")
 async def confirm_trim(callback: CallbackQuery, state: FSMContext):
-    await callback.message.edit_text("بازه زمانی موسیقی تأیید شد.")
     await _ask_mode(callback.message, state)
     await callback.answer()
 
@@ -454,7 +441,6 @@ async def choose_mode(callback: CallbackQuery, state: FSMContext):
         await callback.answer("ویدئوی اصلی صدایی ندارد؛ حالت جایگزینی را انتخاب کن.", show_alert=True)
         return
     await state.update_data(mode=mode)
-    await callback.message.edit_text("حالت انتخاب شد.")
     await _after_audio_selection(callback.message, state)
     await callback.answer()
 
@@ -471,7 +457,6 @@ async def choose_sync(callback: CallbackQuery, state: FSMContext):
         await callback.answer("گزینه نامعتبر است.", show_alert=True)
         return
     await state.update_data(sync_mode=mode)
-    await callback.message.edit_text("تنظیم هماهنگی مدت‌زمان ثبت شد.")
     await _show_summary(callback.message, state)
     await callback.answer()
 
