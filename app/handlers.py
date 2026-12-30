@@ -257,6 +257,7 @@ async def change_music_volume(callback: CallbackQuery, state: FSMContext):
     elif action.isdigit() and int(action) in {50, 75, 100, 125, 150, 200}:
         value = int(action)
     elif action == "back":
+        await callback.message.edit_text("تنظیم بلندی موسیقی ذخیره شد.")
         await _show_summary(callback.message, state)
         await callback.answer()
         return
