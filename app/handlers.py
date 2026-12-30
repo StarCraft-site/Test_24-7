@@ -215,8 +215,6 @@ async def _make_preview(data: dict) -> Path:
     preview = folder / "preview.jpg"
     source = Path(data["visual"])
     args = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin"]
-    if not data.get("visual_is_still"):
-        args += ["-ss", "0.15"]
     args += ["-i", str(source), "-frames:v", "1"]
     vf = visual_filter(data.get("visual_effect", "none"))
     filters = [item for item in (vf, "scale=960:-2:force_original_aspect_ratio=decrease") if item]
