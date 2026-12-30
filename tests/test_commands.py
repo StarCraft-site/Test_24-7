@@ -89,3 +89,28 @@ def test_static_sticker_is_held_as_a_video_for_the_selected_audio_duration():
     assert command[command.index("-loop") + 1] == "1"
     assert command[command.index("-framerate") + 1] == "30"
     assert command[command.index("-t") + 1] == "6.000"
+
+
+
+@pytest.mark.parametrize("effect, expected", [
+    ("midnight_blue", "colorbalance"),
+    ("vintage_film", "noise"),
+    ("dreamy_blur", "gblur"),
+    ("cinematic_teal", "colorbalance"),
+    ("slow_shutter", "tmix"),
+    ("bleach_bypass", "saturation=0.38"),
+])
+def test_selected_visual_effect_is_added_to_video_filter(effect, expected):
+    command = build_render_command(settings(visual_effect=effect))
+    video_filter = command[command.index("-vf") + 1]
+    assert expected in video_filter
+
+
+def test_no_effect_keeps_video_filter_to_even_dimensions_only():
+    command = build_render_command(settings(visual_effect="none"))
+    assert command[command.index("-vf") + 1] == "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+
+
+def test_unknown_visual_effect_is_rejected():
+    with pytest.raises(ValueError, match="افکت تصویری نامعتبر"):
+        build_render_command(settings(visual_effect="not-real"))
