@@ -14,8 +14,11 @@ on:
         description: 'Session length (1–330 minutes)'
         required: true
         default: '330'
+permissions:
+  actions: write
+  contents: read
 concurrency:
-  group: telegram-bot-singleton
+  group: telegram-bot-singleton-v2
   cancel-in-progress: true
 jobs:
   bot:
@@ -41,6 +44,22 @@ jobs:
           case "$SESSION_MINUTES" in ''|*[!0-9]*) echo "Invalid session length"; exit 1 ;; esac
           test "$SESSION_MINUTES" -ge 1
           test "$SESSION_MINUTES" -le 330
+      - name: Stop previous bot sessions
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner,
+              repo,
+              workflow_id: "run-bot.yml",
+              per_page: 100
+            });
+            const previous = runs.filter(run => run.id !== context.runId && run.status !== "completed");
+            for (const run of previous) {
+              core.info(`Cancelling previous bot run ${run.id} (status: ${run.status})`);
+              await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
+            }
       - name: Run bot session
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
