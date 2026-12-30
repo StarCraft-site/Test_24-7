@@ -609,7 +609,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
     active_jobs[uid] = current_task
     try:
         await callback.answer()
-        await status.edit_text("در حال آماده‌سازی دستور پردازش…")
+        await status.edit_caption("در حال آماده‌سازی دستور پردازش…")
         command = build_render_command(settings)
         duration_ms = (
             data["trim_end_ms"] - data["trim_start_ms"]
@@ -622,7 +622,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
             nonlocal last_percent
             if percent - last_percent >= 5:
                 try:
-                    await status.edit_text(f"در حال ساخت ویدئو… {percent:.0f}%")
+                    await status.edit_caption(f"در حال ساخت ویدئو… {percent:.0f}%")
                     last_percent = percent
                 except Exception:
                     pass
@@ -638,7 +638,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
                 f"حجم خروجی بیشتر از {config.max_output_mb} مگابایت شد. "
                 "برای خروجی سبک‌تر، مدت ویدئو را کوتاه‌تر کن یا فایل ورودی سبک‌تری بفرست."
             )
-        await status.edit_text("پردازش تمام شد؛ در حال ارسال فایل…")
+        await status.edit_caption("پردازش تمام شد؛ در حال ارسال فایل…")
         await bot.send_video(
             callback.message.chat.id, FSInputFile(output),
             caption="✅ خروجی آماده شد.", supports_streaming=True,
@@ -646,14 +646,14 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await status.delete()
     except asyncio.CancelledError:
         try:
-            await status.edit_text("پردازش لغو شد.")
+            await status.edit_caption("پردازش لغو شد.")
         except Exception:
             pass
         raise
     except Exception as exc:
         log.exception("render failed")
         try:
-            await status.edit_text(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
+            await status.edit_caption(f"ساخت خروجی ناموفق بود:\n<code>{html.escape(str(exc)[-900:])}</code>")
         except Exception:
             await callback.message.answer(f"ساخت خروجی ناموفق بود: <code>{html.escape(str(exc)[:700])}</code>")
     finally:
