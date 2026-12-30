@@ -9,7 +9,7 @@ def test_music_volume_keyboard_has_only_four_presets_and_back():
     assert labels == [
         ["50%", "100%"],
         ["150%", "200%"],
-        ["بازگشت به خلاصه"],
+        ["↩️ بازگشت به خلاصه"],
     ]
     assert callbacks == [
         ["music_volume_50", "music_volume_100"],
