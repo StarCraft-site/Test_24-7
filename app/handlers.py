@@ -766,18 +766,10 @@ async def receive_separation_audio(message: Message, state: FSMContext, config: 
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
         detail = html.escape(str(exc)[:450])
-        prompt_id = data.get("separation_prompt_id")
-        chat_id = data.get("separation_chat_id")
-        if prompt_id and chat_id:
-            try:
-                await bot.edit_message_text(
-                    f"⚠️ دریافت فایل ناموفق بود: <code>{detail}</code>\n\nدوباره فایل موسیقی رو بفرست.",
-                    chat_id=chat_id, message_id=prompt_id, parse_mode="HTML",
-                )
-            except Exception:
-                await message.answer(f"دریافت فایل ناموفق بود: <code>{detail}</code>", parse_mode="HTML")
-        else:
-            await message.answer(f"دریافت فایل ناموفق بود: <code>{detail}</code>", parse_mode="HTML")
+        await message.answer(
+            f"⚠️ دریافت فایل ناموفق بود: <code>{detail}</code>\n\nدوباره فایل موسیقی رو بفرست.",
+            parse_mode="HTML",
+        )
 
 
 async def _run_demucs(source: Path, output_dir: Path, log_path: Path, on_progress=None):
