@@ -42,3 +42,19 @@ def trim_confirm_keyboard():
         [("✅ تأیید بازه زمانی", "trim_confirm", "success")],
         [("✏️ اصلاح بازه زمانی", "trim_edit_range", "primary")],
     )
+
+
+
+def main_menu_keyboard():
+    return keyboard(
+        [("🎬 ساخت کلیپ", "menu_clip", "success")],
+        [("🎵 جداسازی صدا", "menu_separate", "primary")],
+    )
+
+
+def separation_choice_keyboard():
+    return keyboard(
+        [("🎤 صدای خواننده (Vocal)", "separate_vocals", "success")],
+        [("🎵 موسیقی بدون خواننده (Instrumental)", "separate_instrumental", "primary")],
+        [("✖️ لغو", "cancel_project", "danger")],
+    )

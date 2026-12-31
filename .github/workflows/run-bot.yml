@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
       - name: Install FFmpeg
         run: |
           sudo apt-get update
@@ -36,6 +37,8 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           SESSION_MINUTES: ${{ inputs.session_minutes || '330' }}
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
         run: |
           test -n "$BOT_TOKEN"
           case "$SESSION_MINUTES" in ''|*[!0-9]*) echo "Invalid session length"; exit 1 ;; esac

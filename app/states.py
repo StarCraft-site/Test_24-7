@@ -2,6 +2,9 @@ from aiogram.fsm.state import State, StatesGroup
 
 
 class ProjectFlow(StatesGroup):
+    menu = State()
+    separation_audio = State()
+    separation_choice = State()
     visual = State()
     audio_source = State()
     mode = State()

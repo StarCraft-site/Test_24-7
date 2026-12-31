@@ -13,8 +13,9 @@ from aiogram.types import CallbackQuery, FSInputFile, Message
 from PIL import Image
 
 from app.config import Config
-from app.keyboards import (confirm_keyboard, keyboard, mode_keyboard,
-                           music_volume_keyboard, trim_confirm_keyboard)
+from app.keyboards import (confirm_keyboard, keyboard, main_menu_keyboard,
+                           mode_keyboard, music_volume_keyboard,
+                           separation_choice_keyboard, trim_confirm_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
@@ -264,20 +265,52 @@ async def start(message: Message, state: FSMContext, config: Config):
     if folder:
         shutil.rmtree(folder, ignore_errors=True)
     await state.clear()
-    await state.set_state(ProjectFlow.visual)
+    await state.set_state(ProjectFlow.menu)
     await message.answer(
-        "🎬 <b>استودیوی ترکیب صدا و ویدئو</b>\n\n"
-        "<b>۱. فایل تصویر</b>\n"
-        "ابتدا ویدئو، GIF یا استیکر (ثابت یا متحرک) را بفرست.\n\n"
-        "<b>۲. منبع صدا</b>\n"
-        "سپس فایل موسیقی، ویس تلگرام یا یک ویدئوی دیگر را ارسال کن. اگر ویدئو بفرستی، صدای آن به‌صورت خودکار استخراج می‌شود.\n\n"
-        "<b>محدودیت‌ها</b>\n"
-        f"حداکثر حجم هر فایل: <b>{config.max_file_mb} مگابایت</b>\n"
-        f"حداکثر مدت هر فایل: <b>{config.max_seconds//60} دقیقه</b>",
-        parse_mode="HTML"
+        "🎛 <b>استودیوی رسانه</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "از منوی زیر ابزار موردنظرت رو انتخاب کن.",
+        reply_markup=main_menu_keyboard(),
+        parse_mode="HTML",
     )
 
 
+@router.callback_query(F.data == "menu_clip")
+async def open_clip_project(callback: CallbackQuery, state: FSMContext, config: Config):
+    await state.clear()
+    await state.set_state(ProjectFlow.visual)
+    await callback.message.edit_text(
+        "🎬 <b>ساخت کلیپ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>۱. فایل تصویر</b>\n"
+        "ابتدا ویدئو، GIF یا استیکر (ثابت یا متحرک) رو بفرست.\n\n"
+        "<b>۲. منبع صدا</b>\n"
+        "سپس فایل موسیقی، ویس تلگرام یا یک ویدئوی دیگه رو ارسال کن.\n\n"
+        f"حداکثر حجم هر فایل: <b>{config.max_file_mb} مگابایت</b>\n"
+        f"حداکثر مدت هر فایل: <b>{config.max_seconds//60} دقیقه</b>",
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "menu_separate")
+async def open_separation(callback: CallbackQuery, state: FSMContext, config: Config):
+    await state.clear()
+    await state.update_data(
+        separation_prompt_id=callback.message.message_id,
+        separation_chat_id=callback.message.chat.id,
+    )
+    await state.set_state(ProjectFlow.separation_audio)
+    await callback.message.edit_text(
+        "🎵 <b>جداسازی صدا</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "فایل موسیقی یا ویدئوی دارای صدا رو بفرست.\n\n"
+        "بعد از دریافت فایل، می‌تونی انتخاب کنی صدای خواننده جدا بشه یا موسیقیِ بدون خواننده.\n\n"
+        f"حداکثر حجم فایل: <b>{config.max_file_mb} مگابایت</b> | "
+        f"حداکثر مدت: <b>{config.max_seconds//60} دقیقه</b>",
+        parse_mode="HTML",
+    )
+    await callback.answer()
 @router.message(Command("cancel"))
 async def cancel(message: Message, state: FSMContext):
     uid = message.from_user.id
@@ -615,10 +648,178 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         await state.clear()
 
 
+
+
+@router.message(ProjectFlow.separation_audio)
+async def receive_separation_audio(message: Message, state: FSMContext, config: Config, bot):
+    uid = message.from_user.id
+    if uid in active_jobs:
+        await message.answer("پردازش دیگری برای شما در حال اجراست؛ ابتدا /cancel رو بزن.")
+        return
+    data = await state.get_data()
+    folder = Path(tempfile.mkdtemp(prefix="audio_separation_"))
+    try:
+        source, name, _ = await _download(message, folder / "source", config)
+        info = await probe_media(source)
+        if info.has_video:
+            if not info.has_audio:
+                raise ValueError("این ویدئو ترک صوتی نداره؛ فایل موسیقی بفرست.")
+            source_audio = folder / "source_audio.m4a"
+            await _extract_audio(source, source_audio)
+            source = source_audio
+            info = await probe_media(source)
+        if not info.has_audio or (info.audio_duration_ms or info.duration_ms) <= 0:
+            raise ValueError("فایل صوتی معتبر نیست؛ یک فایل موسیقی بفرست.")
+        duration_ms = info.audio_duration_ms or info.duration_ms
+        if duration_ms > config.max_seconds * 1000:
+            raise ValueError(f"مدت فایل بیشتر از {config.max_seconds//60} دقیقه است.")
+
+        await state.update_data(
+            separation_workspace=str(folder),
+            separation_source=str(source),
+            separation_source_name=name,
+        )
+        await state.set_state(ProjectFlow.separation_choice)
+        prompt_id = data.get("separation_prompt_id")
+        chat_id = data.get("separation_chat_id")
+        text = (
+            "✓ <b>فایل دریافت شد</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "کدوم بخش رو می‌خوای جدا کنم؟"
+        )
+        if prompt_id and chat_id:
+            await bot.edit_message_text(
+                text, chat_id=chat_id, message_id=prompt_id,
+                reply_markup=separation_choice_keyboard(), parse_mode="HTML",
+            )
+        else:
+            await message.answer(text, reply_markup=separation_choice_keyboard(), parse_mode="HTML")
+    except Exception as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        detail = html.escape(str(exc)[:450])
+        prompt_id = data.get("separation_prompt_id")
+        chat_id = data.get("separation_chat_id")
+        if prompt_id and chat_id:
+            try:
+                await bot.edit_message_text(
+                    f"⚠️ دریافت فایل ناموفق بود: <code>{detail}</code>\n\nدوباره فایل موسیقی رو بفرست.",
+                    chat_id=chat_id, message_id=prompt_id, parse_mode="HTML",
+                )
+            except Exception:
+                await message.answer(f"دریافت فایل ناموفق بود: <code>{detail}</code>", parse_mode="HTML")
+        else:
+            await message.answer(f"دریافت فایل ناموفق بود: <code>{detail}</code>", parse_mode="HTML")
+
+
+async def _run_demucs(source: Path, output_dir: Path, log_path: Path):
+    command = [
+        "python", "-m", "demucs",
+        "-n", "htdemucs_ft",
+        "--two-stems", "vocals",
+        "--device", "cpu",
+        "--shifts", "1",
+        "--mp3",
+        "--mp3-bitrate", "320",
+        "-o", str(output_dir),
+        str(source),
+    ]
+    with log_path.open("wb") as error_log:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=error_log,
+        )
+        try:
+            return_code = await process.wait()
+        except asyncio.CancelledError:
+            if process.returncode is None:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=8)
+                except asyncio.TimeoutError:
+                    process.kill()
+                    await process.wait()
+            raise
+    if return_code:
+        detail = log_path.read_text(errors="replace")[-1200:]
+        raise RuntimeError(detail or f"Demucs با کد {return_code} متوقف شد.")
+    stem_folder = output_dir / "htdemucs_ft" / source.stem
+    vocals = stem_folder / "vocals.mp3"
+    instrumental = stem_folder / "no_vocals.mp3"
+    if not vocals.is_file() or not instrumental.is_file():
+        raise RuntimeError("مدل اجرا شد اما فایل‌های خروجی کامل ساخته نشدند.")
+    return vocals, instrumental
+
+
+@router.callback_query(F.data.in_({"separate_vocals", "separate_instrumental"}))
+async def choose_separation(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+    uid = callback.from_user.id
+    if uid in active_jobs:
+        await callback.answer("پردازش دیگری در حال اجراست.", show_alert=True)
+        return
+    data = await state.get_data()
+    source_value = data.get("separation_source")
+    folder_value = data.get("separation_workspace")
+    if not source_value or not folder_value:
+        await callback.answer("فایل ورودی پیدا نشد؛ دوباره از منوی جداسازی صدا شروع کن.", show_alert=True)
+        return
+    source = Path(source_value)
+    folder = Path(folder_value)
+    want_vocals = callback.data == "separate_vocals"
+    label = "صدای خواننده" if want_vocals else "موسیقی بدون خواننده"
+    status = callback.message
+    task = asyncio.current_task()
+    active_jobs[uid] = task
+    try:
+        await callback.answer()
+        await status.edit_text(
+            "🎧 <b>در حال جداسازی حرفه‌ای صدا...</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"بخش انتخاب‌شده: <b>{label}</b>\n\n"
+            "مدل هوش مصنوعی در حال تحلیل و تفکیک لایه‌های صوتیه.\n"
+            "این مرحله ممکنه چند دقیقه طول بکشه؛ لطفاً منتظر بمون.",
+            parse_mode="HTML",
+        )
+        vocals, instrumental = await _run_demucs(source, folder / "separated", folder / "demucs.log")
+        output = vocals if want_vocals else instrumental
+        if not output.exists() or output.stat().st_size == 0:
+            raise RuntimeError("فایل خروجی خالیه.")
+        if output.stat().st_size > config.max_output_mb * 1024 * 1024:
+            raise ValueError(f"حجم خروجی از سقف {config.max_output_mb} مگابایت بیشتر شد.")
+        await status.edit_text("✓ <b>جداسازی کامل شد؛ در حال ارسال فایل...</b>", parse_mode="HTML")
+        await bot.send_audio(
+            callback.message.chat.id,
+            FSInputFile(output, filename="vocal.mp3" if want_vocals else "instrumental.mp3"),
+            caption=f"✅ {label} آماده شد.",
+            title=label,
+        )
+        await status.delete()
+    except asyncio.CancelledError:
+        try:
+            await status.edit_text("⏹ پردازش لغو شد.")
+        except Exception:
+            pass
+        raise
+    except Exception as exc:
+        log.exception("audio separation failed")
+        detail = html.escape(str(exc)[-1000:])
+        try:
+            await status.edit_text(
+                "⚠️ <b>جداسازی صدا ناموفق بود.</b>\n"
+                f"<code>{detail}</code>\n\n"
+                "می‌تونی دوباره فایل رو ارسال کنی و تلاش کنی.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        active_jobs.pop(uid, None)
+        await state.clear()
+
+
 @router.message()
 async def fallback(message: Message):
     await message.answer(
-        "برای ساخت پروژه /start را بزن.\n"
-        "برای تنظیم بلندی موسیقی از دکمه تنظیم صدا در خلاصه پروژه استفاده کن. "
-        "لغو: <code>/cancel</code>"
+        "برای دیدن ابزارها /start رو بزن.\nلغو پردازش: <code>/cancel</code>"
     )
