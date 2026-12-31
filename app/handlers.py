@@ -805,7 +805,7 @@ async def _run_demucs(source: Path, output_dir: Path, log_path: Path, on_progres
                     break
                 error_log.write(chunk)
                 tail = (tail + chunk)[-4096:]
-                match = re.search(rb"(\\d{1,3})%", tail)
+                match = re.search(rb"(\d{1,3})%", tail)
                 if match and on_progress:
                     percent = min(99, int(match.group(1)))
                     if percent != last_percent:
