@@ -3,35 +3,66 @@ on:
   workflow_run:
     workflows: ["Run bot (manual session)"]
     types: [completed]
+  schedule:
+    - cron: "*/5 * * * *"
 permissions:
   actions: write
   contents: read
+# Serialize completion and watchdog checks so they cannot launch duplicate sessions.
+concurrency:
+  group: bot-auto-restart
+  cancel-in-progress: false
 jobs:
   restart:
-    if: github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch next bot session after an actual bot run
+      - name: Check bot state and dispatch one replacement session
         uses: actions/github-script@v7
         with:
           script: |
-            const runId = context.payload.workflow_run.id;
-            const { data } = await github.rest.actions.listJobsForWorkflowRun({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              run_id: runId
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const workflowId = "run-bot.yml";
+            const activeStatuses = new Set(["queued", "in_progress", "pending", "waiting", "requested"]);
+
+            if (context.eventName === "workflow_run") {
+              const completedRun = context.payload.workflow_run;
+              if (completedRun.head_branch !== "main") {
+                core.info("Completed run was not on main; skipping.");
+                return;
+              }
+
+              const { data: jobs } = await github.rest.actions.listJobsForWorkflowRun({
+                owner, repo, run_id: completedRun.id
+              });
+              const botJob = jobs.jobs.find(job => job.name === "bot");
+              const botStep = botJob?.steps.find(step => step.name === "Run bot session");
+              if (!botStep || !["success", "failure"].includes(botStep.conclusion)) {
+                core.info("Bot process did not reach its run step; restart skipped.");
+                return;
+              }
+            }
+
+            // A scheduled watchdog is a fallback if GitHub misses a completion event.
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: workflowId, per_page: 20
             });
-            const botJob = data.jobs.find(job => job.name === "bot");
-            const botStep = botJob?.steps.find(step => step.name === "Run bot session");
-            if (!botStep || !["success", "failure"].includes(botStep.conclusion)) {
-              core.info("Bot session did not reach its run step; automatic restart skipped.");
+            const active = data.workflow_runs.filter(run => activeStatuses.has(run.status));
+            if (active.length) {
+              core.info(`A bot session is already active: ${active.map(run => run.id).join(", ")}`);
               return;
             }
-            core.info("Bot session ended; dispatching the next session.");
+
+            if (context.eventName === "schedule") {
+              const latest = data.workflow_runs[0];
+              if (!latest || latest.conclusion !== "failure") {
+                core.info("Latest session was not a failure; watchdog will not start a new session.");
+                return;
+              }
+            }
+
+            core.info("No active bot session found; dispatching one replacement session.");
             await github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: "run-bot.yml",
-              ref: "main",
+              owner, repo, workflow_id: workflowId, ref: "main",
               inputs: { session_minutes: "330" }
             });
