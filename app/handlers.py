@@ -755,20 +755,13 @@ async def receive_separation_audio(message: Message, state: FSMContext, config: 
             separation_source_name=name,
         )
         await state.set_state(ProjectFlow.separation_choice)
-        prompt_id = data.get("separation_prompt_id")
-        chat_id = data.get("separation_chat_id")
         text = (
             "✓ <b>فایل دریافت شد</b>\n"
             "━━━━━━━━━━━━━━━━━━\n"
             "کدوم بخش رو می‌خوای جدا کنم؟"
         )
-        if prompt_id and chat_id:
-            await bot.edit_message_text(
-                text, chat_id=chat_id, message_id=prompt_id,
-                reply_markup=separation_choice_keyboard(), parse_mode="HTML",
-            )
-        else:
-            await message.answer(text, reply_markup=separation_choice_keyboard(), parse_mode="HTML")
+        status = await message.answer(text, reply_markup=separation_choice_keyboard(), parse_mode="HTML")
+        await state.update_data(separation_status_id=status.message_id, separation_status_chat_id=status.chat.id)
     except Exception as exc:
         shutil.rmtree(folder, ignore_errors=True)
         detail = html.escape(str(exc)[:450])
