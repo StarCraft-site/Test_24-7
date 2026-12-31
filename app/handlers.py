@@ -15,13 +15,14 @@ from PIL import Image
 from app.config import Config
 from app.keyboards import (confirm_keyboard, keyboard, main_menu_keyboard,
                            mode_keyboard, music_volume_keyboard,
-                           separation_choice_keyboard, trim_confirm_keyboard)
+                           separation_choice_keyboard, trim_confirm_keyboard, subtitle_choice_keyboard, subtitle_review_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
 from app.media.runner import run_ffmpeg
 from app.media.timing import parse_timestamp, parse_trim_range, validate_trim
 from app.states import ProjectFlow
+from app.media.subtitles import transcribe_farsi, write_ass_subtitles
 
 log = logging.getLogger("media-studio")
 router = Router()
@@ -567,6 +568,77 @@ async def cancel_project(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "render")
 async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+    await state.set_state(ProjectFlow.subtitle_choice)
+    await callback.message.edit_text("📝 <b>زیرنویس خودکار فارسی</b>\n\nمی‌خوای متن آهنگ به‌صورت جمله‌به‌جمله روی کلیپ نمایش داده بشه؟", reply_markup=subtitle_choice_keyboard(), parse_mode="HTML")
+    await callback.answer()
+
+
+@router.callback_query(F.data == "subtitle_no")
+async def subtitle_skip(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+    await _render_project(callback, state, bot, config)
+
+
+@router.callback_query(F.data == "subtitle_yes")
+async def subtitle_start(callback: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    folder = _workspace(data)
+    status = callback.message
+    await callback.answer()
+    await status.edit_text("🎧 در حال آماده‌سازی فایل صوتی و تشخیص گفتار فارسی...")
+    try:
+        trimmed = folder / "subtitle_audio.wav"
+        start_ms = int(data.get("trim_start_ms", 0))
+        end_ms = int(data.get("trim_end_ms", data["audio_duration_ms"]))
+        proc = await asyncio.create_subprocess_exec("ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start_ms/1000:.3f}", "-i", str(data["audio"]), "-t", f"{(end_ms-start_ms)/1000:.3f}", "-vn", "-ac", "1", "-ar", "16000", str(trimmed), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        if proc.returncode: raise RuntimeError(err.decode(errors="replace")[-700:])
+        lines, cues = await transcribe_farsi(trimmed, folder, 0, end_ms-start_ms)
+        if not lines: raise ValueError("گفتار قابل تشخیصی در بازه انتخاب‌شده پیدا نشد.")
+        await state.update_data(subtitle_lines=lines, subtitle_cues=cues)
+        preview = "\n".join(f"{i+1}. {line}" for i,line in enumerate(lines))
+        if len(preview) > 3600: preview = preview[:3500] + "\n… متن طولانی است؛ تعداد خطوط را حفظ کن."
+        await state.set_state(ProjectFlow.subtitle_review)
+        await status.edit_text("📝 <b>متن تشخیص‌داده‌شده</b>\n\n" + html.escape(preview) + "\n\nمتن را تأیید کن یا اصلاحش کن. تعداد خط‌ها را تغییر نده تا زمان‌بندی حفظ شود.", reply_markup=subtitle_review_keyboard(), parse_mode="HTML")
+    except Exception as exc:
+        log.exception("subtitle transcription failed")
+        await status.edit_text("⚠️ تشخیص گفتار ناموفق بود. می‌تونی بدون زیرنویس ادامه بدی.\n<code>" + html.escape(str(exc)[-700:]) + "</code>", reply_markup=subtitle_choice_keyboard(), parse_mode="HTML")
+
+
+@router.callback_query(F.data == "subtitle_edit")
+async def subtitle_edit_start(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.subtitle_edit)
+    await callback.message.edit_text("متن اصلاح‌شده را بفرست؛ هر جمله را در یک خط بنویس و تعداد خط‌ها را تغییر نده.")
+    await callback.answer()
+
+
+@router.message(ProjectFlow.subtitle_edit)
+async def subtitle_edit_receive(message: Message, state: FSMContext):
+    data = await state.get_data()
+    lines = [line.strip() for line in (message.text or "").splitlines() if line.strip()]
+    expected = len(data.get("subtitle_cues", []))
+    if len(lines) != expected:
+        await message.answer(f"تعداد جمله‌ها باید دقیقاً {expected} خط باشد. متن را دوباره بفرست.")
+        return
+    await state.update_data(subtitle_lines=lines)
+    await state.set_state(ProjectFlow.subtitle_review)
+    preview = "\n".join(f"{i+1}. {line}" for i,line in enumerate(lines))
+    await message.answer("📝 <b>متن اصلاح‌شده</b>\n\n" + html.escape(preview), reply_markup=subtitle_review_keyboard(), parse_mode="HTML")
+
+
+@router.callback_query(F.data == "subtitle_accept")
+async def subtitle_accept(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+    data = await state.get_data()
+    ass_path = _workspace(data) / "subtitles.ass"
+    try:
+        write_ass_subtitles(ass_path, data["subtitle_lines"], data["subtitle_cues"])
+        await state.update_data(subtitle_path=str(ass_path))
+    except Exception as exc:
+        await callback.answer(f"ساخت زیرنویس ناموفق بود: {str(exc)[:150]}", show_alert=True)
+        return
+    await _render_project(callback, state, bot, config)
+
+
+async def _render_project(callback: CallbackQuery, state: FSMContext, bot, config: Config):
     uid = callback.from_user.id
     if uid in active_jobs:
         await callback.answer("برای شما پردازش دیگری در حال اجراست.", show_alert=True)
@@ -589,6 +661,7 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
         sync_mode=data.get("sync_mode", "once"),
         music_volume=float(data.get("music_volume", 1)),
         original_has_audio=visual_info["has_audio"],
+        subtitle_path=Path(data["subtitle_path"]) if data.get("subtitle_path") else None,
     )
     status = callback.message
     current_task = asyncio.current_task()
@@ -608,7 +681,9 @@ async def render(callback: CallbackQuery, state: FSMContext, bot, config: Config
             nonlocal last_percent
             if percent - last_percent >= 5:
                 try:
-                    await status.edit_text(f"⏳ <b>در حال ساخت خروجی</b>\n\nپیشرفت: <b>{percent:.0f}%</b>", parse_mode="HTML")
+                    filled = max(0, min(10, round(percent / 10)))
+                    bar = "▰" * filled + "▱" * (10 - filled)
+                    await status.edit_text(f"⏳ <b>در حال ساخت خروجی</b>\n\n<b>{percent:.0f}%</b> {bar}", parse_mode="HTML")
                     last_percent = percent
                 except Exception:
                     pass
