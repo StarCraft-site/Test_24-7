@@ -10,3 +10,6 @@ class ProjectFlow(StatesGroup):
     mode = State()
     trim_range = State()
     trim_confirm = State()
+    subtitle_choice = State()
+    subtitle_review = State()
+    subtitle_edit = State()

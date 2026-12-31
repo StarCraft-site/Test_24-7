@@ -61,8 +61,12 @@ def build_render_command(settings: RenderSettings) -> list[str]:
     else:
         args += ["-an"]
 
+    video_filter = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    if settings.subtitle_path:
+        escaped = str(settings.subtitle_path).replace(":", "\\:").replace("'", "\\'")
+        video_filter += f",subtitles='{escaped}'"
     args += [
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-vf", video_filter,
         "-t", _seconds(duration_ms),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-pix_fmt", "yuv420p",
