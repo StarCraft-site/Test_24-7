@@ -45,6 +45,20 @@ def trim_confirm_keyboard():
 
 
 
+def subtitle_choice_keyboard():
+    return keyboard(
+        [("✨ بله، زیرنویس فارسی بساز", "subtitle_yes", "success")],
+        [("⏭ نه، فقط کلیپ بساز", "subtitle_no", "primary")],
+    )
+
+
+def subtitle_review_keyboard():
+    return keyboard(
+        [("✅ متن درسته؛ اعمالش کن", "subtitle_accept", "success")],
+        [("✏️ می‌خوام متن رو اصلاح کنم", "subtitle_edit", "primary")],
+    )
+
+
 def main_menu_keyboard():
     return keyboard(
         [("🎬 ساخت کلیپ", "menu_clip", "success")],
