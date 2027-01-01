@@ -2,6 +2,7 @@ import asyncio
 import re
 from pathlib import Path
 
+
 def _ass_time(seconds: float) -> str:
     cs = max(0, round(seconds * 100))
     h, r = divmod(cs, 360000)
@@ -9,10 +10,59 @@ def _ass_time(seconds: float) -> str:
     s, c = divmod(r, 100)
     return f"{h}:{m:02d}:{s:02d}.{c:02d}"
 
+
+def _group_words(words, left_limit: float, right_limit: float):
+    """Turn Whisper word timestamps into readable, separately timed subtitle lines."""
+    groups = []
+    current = []
+    group_start = group_end = None
+    previous_end = None
+
+    def flush():
+        nonlocal current, group_start, group_end
+        if current and group_start is not None and group_end is not None and group_end > group_start:
+            text = re.sub(r"\\s+", " ", "".join(current)).strip()
+            if text:
+                groups.append((text, (group_start - left_limit, group_end - left_limit)))
+        current = []
+        group_start = group_end = None
+
+    for word in words:
+        token = (getattr(word, "word", "") or "").strip()
+        if not token:
+            continue
+        start = max(float(word.start), left_limit)
+        end = min(float(word.end), right_limit)
+        if end <= start:
+            continue
+
+        gap = start - previous_end if previous_end is not None else 0
+        candidate = ("".join(current) + token).strip()
+        duration = end - group_start if group_start is not None else end - start
+        punctuation_break = bool(re.search(r"[.!?؟؛…][\"'»”’)]*$", token))
+        if current and (
+            gap >= 0.65
+            or duration > 5.0
+            or len(candidate) > 52
+        ):
+            flush()
+
+        if not current:
+            group_start = start
+        current.append(token)
+        group_end = end
+        previous_end = end
+
+        if punctuation_break:
+            flush()
+
+    flush()
+    return groups
+
+
 async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, trim_end_ms: int):
     from faster_whisper import WhisperModel
-    # Multilingual turbo balances Persian accuracy and CPU speed.
-    # Cache the model across projects instead of downloading it every time.
+
     model_cache = Path.home() / ".cache" / "faster-whisper"
     model = await asyncio.to_thread(
         WhisperModel, "large-v3-turbo", device="cpu", compute_type="int8",
@@ -22,21 +72,33 @@ async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, tri
         lambda: model.transcribe(
             str(audio), language="fa", task="transcribe",
             beam_size=5, best_of=3, temperature=0,
-            vad_filter=False, condition_on_previous_text=False,
-            initial_prompt="متن ترانه فارسی با نگارش درست فارسی و نشانه‌گذاری طبیعی.",
-            word_timestamps=False,
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 450, "speech_pad_ms": 180},
+            condition_on_previous_text=False,
+            initial_prompt="متن ترانه فارسی با نگارش درست فارسی و نشانه‌گذاری طبیعی. هر عبارت را جداگانه تشخیص بده.",
+            word_timestamps=True,
         )
     )
     result = await asyncio.to_thread(list, segments)
-    lines, cues = [], []
     left_limit, right_limit = trim_start_ms / 1000, trim_end_ms / 1000
+    words = []
     for seg in result:
-        line = re.sub(r"\s+", " ", (seg.text or "").strip())
+        words.extend(getattr(seg, "words", None) or [])
+
+    grouped = _group_words(words, left_limit, right_limit)
+    if grouped:
+        return [item[0] for item in grouped], [item[1] for item in grouped]
+
+    # Fallback for models/audio where word-level timestamps are unavailable.
+    lines, cues = [], []
+    for seg in result:
+        line = re.sub(r"\\s+", " ", (seg.text or "").strip())
         left, right = max(float(seg.start), left_limit), min(float(seg.end), right_limit)
         if line and right > left:
             lines.append(line)
             cues.append((left - left_limit, right - left_limit))
     return lines, cues
+
 
 def write_ass_subtitles(path: Path, lines: list[str], cues: list[tuple[float, float]], font_name="Vazirmatn", position="low"):
     placements = {
@@ -51,7 +113,7 @@ def write_ass_subtitles(path: Path, lines: list[str], cues: list[tuple[float, fl
     alignment, pos_x, pos_y = placements[position]
     if not lines or len(lines) != len(cues):
         raise ValueError("متن و زمان‌بندی زیرنویس مطابقت ندارند.")
-    header = """[Script Info]
+    header = \"\"\"[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
 PlayResY: 1080
@@ -64,9 +126,9 @@ Style: Default,Vazirmatn,54,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
+\"\"\"
     events = []
     for line, (start, end) in zip(lines, cues):
-        safe = line.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
-        events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{{\\an{alignment}\\pos({pos_x},{pos_y})\\fad(250,250)}}{safe}")
-    path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
+        safe = line.replace("\\\\", r"\\\\").replace("{", r"\\{").replace("}", r"\\}")
+        events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{{\\\\an{alignment}\\\\pos({pos_x},{pos_y})\\\\fad(250,250)}}{safe}")
+    path.write_text(header + "\\n".join(events) + "\\n", encoding="utf-8")
