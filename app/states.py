@@ -12,4 +12,4 @@ class ProjectFlow(StatesGroup):
     trim_confirm = State()
     subtitle_choice = State()
     subtitle_review = State()
-    subtitle_edit = State()
+    subtitle_edit = State()\n    subtitle_position = State()
