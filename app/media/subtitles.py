@@ -11,13 +11,19 @@ def _ass_time(seconds: float) -> str:
 
 async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, trim_end_ms: int):
     from faster_whisper import WhisperModel
+    # "base" was too small for Persian singing; medium is substantially stronger.
     model = await asyncio.to_thread(
-        WhisperModel, "base", device="cpu", compute_type="int8",
+        WhisperModel, "medium", device="cpu", compute_type="int8",
         download_root=str(workspace / "whisper-model"),
     )
     segments, _ = await asyncio.to_thread(
-        lambda: model.transcribe(str(audio), language="fa", task="transcribe",
-                                 beam_size=3, vad_filter=True, word_timestamps=False)
+        lambda: model.transcribe(
+            str(audio), language="fa", task="transcribe",
+            beam_size=5, best_of=5, temperature=0,
+            vad_filter=False, condition_on_previous_text=True,
+            initial_prompt="متن ترانه فارسی با نگارش درست فارسی و نشانه‌گذاری طبیعی.",
+            word_timestamps=False,
+        )
     )
     result = await asyncio.to_thread(list, segments)
     lines, cues = [], []
@@ -30,7 +36,17 @@ async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, tri
             cues.append((left - left_limit, right - left_limit))
     return lines, cues
 
-def write_ass_subtitles(path: Path, lines: list[str], cues: list[tuple[float, float]], font_name="Vazirmatn"):
+def write_ass_subtitles(path: Path, lines: list[str], cues: list[tuple[float, float]], font_name="Vazirmatn", position="low"):
+    placements = {
+        "very_high": (8, 90),
+        "high": (8, 230),
+        "middle": (5, 0),
+        "low": (2, 230),
+        "very_low": (2, 85),
+    }
+    if position not in placements:
+        raise ValueError("جایگاه زیرنویس معتبر نیست.")
+    alignment, margin_v = placements[position]
     if not lines or len(lines) != len(cues):
         raise ValueError("متن و زمان‌بندی زیرنویس مطابقت ندارند.")
     header = """[Script Info]
@@ -42,7 +58,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Vazirmatn,54,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,3,1,2,100,100,145,1
+Style: Default,Vazirmatn,54,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,3,1,{alignment},100,100,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
