@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
@@ -15,20 +16,16 @@ log = logging.getLogger(__name__)
 OWNER_ID = 5910048772
 ALLOWED_GROUP_ID = -1004290199351
 MAX_DOWNLOAD_BYTES = 49 * 1024 * 1024
-DOWNLOAD_URL = "https://d.apkpure.com/b/XAPK/{package}?version=latest"
+# APKPure exposes separate endpoints for a standalone APK and an XAPK bundle.
+# Deliberately request APK, never XAPK.
+DOWNLOAD_URL = "https://d.apkpure.com/b/APK/{package}?version=latest"
 
-PLAY_URL_RE = re.compile(
-    r"(?:https?://)?(?:play\.google\.com/store/apps/details|play\.google\.com/store/apps/"
-    r"(?:details|)?)[^\s<>]*",
-    re.IGNORECASE,
-)
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$")
 
 
 def extract_package(text: str) -> str | None:
     if not text:
         return None
-    # Accept normal Play Store links and market://details?id=... links.
     candidates = re.findall(
         r"(?:https?://)?play\.google\.com/store/apps/details\?[^\s<>]+|"
         r"market://details\?[^\s<>]+",
@@ -51,6 +48,27 @@ def extract_package(text: str) -> str | None:
     return None
 
 
+def validate_single_apk(path: Path) -> None:
+    """Reject HTML, corrupt archives and XAPK/APKS bundles masquerading as APK."""
+    if not zipfile.is_zipfile(path):
+        raise RuntimeError("منبع به‌جای APK یک فایل نامعتبر یا غیرقابل نصب برگرداند.")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            if "AndroidManifest.xml" not in names:
+                # XAPK is a container with nested APKs, not a directly installable APK.
+                if any(name.lower().endswith(".apk") for name in names):
+                    raise RuntimeError("این برنامه فقط به‌صورت بسته چندبخشی ارائه شده و APK تکی قابل نصب ندارد.")
+                raise RuntimeError("فایل دریافتی ساختار APK معتبر ندارد.")
+            if "manifest.json" in names and any(name.lower().endswith(".apk") for name in names):
+                raise RuntimeError("منبع فایل XAPK ارائه کرده؛ برای جلوگیری از ارسال فایل غیرقابل نصب، رد شد.")
+            bad = archive.testzip()
+            if bad:
+                raise RuntimeError("فایل APK ناقص یا خراب دانلود شده است.")
+    except zipfile.BadZipFile as exc:
+        raise RuntimeError("فایل APK خراب است.") from exc
+
+
 async def download_app(package: str, destination: Path) -> int:
     timeout = aiohttp.ClientTimeout(total=240, connect=20, sock_read=60)
     headers = {
@@ -65,7 +83,7 @@ async def download_app(package: str, destination: Path) -> int:
                 raise RuntimeError("منبع دانلود معتبر تشخیص داده نشد.")
             content_type = response.headers.get("Content-Type", "").lower()
             if "text/html" in content_type or "application/json" in content_type:
-                raise RuntimeError("فایل دانلود مستقیم ارائه نشد؛ احتمالاً برنامه در منبع موجود نیست.")
+                raise RuntimeError("لینک دانلود مستقیم APK ارائه نشد؛ احتمالاً برنامه در منبع موجود نیست.")
             length = response.content_length
             if length is not None and length > MAX_DOWNLOAD_BYTES:
                 raise RuntimeError("حجم فایل از محدودیت ارسال تلگرام بیشتر است.")
@@ -78,21 +96,20 @@ async def download_app(package: str, destination: Path) -> int:
                     output.write(chunk)
             if total < 1024 or not destination.exists():
                 raise RuntimeError("فایل دریافتی معتبر یا کامل نیست.")
-            # APKPure's public direct endpoint returns an XAPK package (which may
-            # contain split APKs/OBB), not necessarily a single installable APK.
+            validate_single_apk(destination)
             return total
 
 
 async def process_link(message: Message, package: str) -> None:
-    status = await message.answer(f"در حال دریافت فایل برنامه…\nشناسه: <code>{package}</code>")
+    status = await message.answer(f"در حال دریافت APK تکی…\nشناسه: <code>{package}</code>")
     try:
         with tempfile.TemporaryDirectory(prefix="play_app_") as temp_dir:
-            path = Path(temp_dir) / f"{package}.xapk"
+            path = Path(temp_dir) / f"{package}.apk"
             size = await download_app(package, path)
             await message.answer_document(
-                FSInputFile(path, filename=f"{package}.xapk"),
+                FSInputFile(path, filename=f"{package}.apk"),
                 caption=(
-                    f"📦 فایل نصب برنامه آماده است\n"
+                    f"📦 فایل APK آماده است\n"
                     f"شناسه: <code>{package}</code>\n"
                     f"حجم: {size / (1024 * 1024):.1f} MB\n"
                     f"منبع دریافت: APKPure"
@@ -103,10 +120,10 @@ async def process_link(message: Message, package: str) -> None:
         await status.edit_text("دریافت فایل بیش از حد طول کشید. بعداً دوباره امتحان کن.")
     except aiohttp.ClientResponseError as exc:
         log.warning("APK source returned HTTP %s for %s", exc.status, package)
-        await status.edit_text("فایل این برنامه از منبع فعلی قابل دریافت نیست؛ ممکن است برنامه موجود یا رایگان نباشد.")
-    except Exception:
-        log.exception("Could not fetch package %s", package)
-        await status.edit_text("دریافت فایل ناموفق بود. ممکن است منبع دانلود موقتاً در دسترس نباشد یا فایل بزرگ‌تر از محدودیت تلگرام باشد.")
+        await status.edit_text("نسخه APK تکی این برنامه از منبع فعلی قابل دریافت نیست؛ ممکن است برنامه موجود یا رایگان نباشد.")
+    except Exception as exc:
+        log.exception("Could not fetch APK for %s", package)
+        await status.edit_text(f"APK تکی و قابل نصب پیدا نشد.\nعلت: {str(exc)[:250]}")
 
 
 @router.message(F.chat.type == "private", F.from_user.id == OWNER_ID)
