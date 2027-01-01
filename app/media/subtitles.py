@@ -22,7 +22,7 @@ def _group_words(words, left_limit: float, right_limit: float):
         if current and group_start is not None and group_end is not None:
             start = max(left_limit, group_start)
             end = min(right_limit, group_end)
-            text = re.sub(r"\\s+", " ", "".join(current)).strip()
+            text = re.sub(r"\s+", " ", "".join(current)).strip()
             if text and end - start >= 0.08:
                 groups.append((text, (start - left_limit, end - left_limit)))
         current = []
@@ -106,7 +106,7 @@ async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, tri
     # is unavailable instead of fabricating timings.
     lines, cues = [], []
     for segment in result:
-        line = re.sub(r"\\s+", " ", (segment.text or "").strip())
+        line = re.sub(r"\s+", " ", (segment.text or "").strip())
         start = max(float(segment.start), left_limit)
         end = min(float(segment.end), right_limit)
         if line and end - start >= 0.08:
