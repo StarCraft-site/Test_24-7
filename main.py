@@ -3,7 +3,7 @@ import logging
 
 from app.bot import create_bot
 from app.config import Config
-from app.handlers import router
+from app.apk_downloader import router
 
 
 async def main():
@@ -13,7 +13,6 @@ async def main():
     )
     config = Config.from_env()
     bot, dispatcher = create_bot(config.token)
-    dispatcher["config"] = config
     dispatcher.include_router(router)
     try:
         await dispatcher.start_polling(
