@@ -58,6 +58,15 @@ def subtitle_review_keyboard():
         [("✏️ می‌خوام متن رو اصلاح کنم", "subtitle_edit", "primary")],
     )
 
+def subtitle_position_keyboard():
+    return keyboard(
+        [("خیلی بالا", "subtitle_pos_very_high", "primary")],
+        [("بالا", "subtitle_pos_high", "primary")],
+        [("وسط", "subtitle_pos_middle", "success")],
+        [("پایین", "subtitle_pos_low", "primary")],
+        [("خیلی پایین", "subtitle_pos_very_low", "primary")],
+    )
+
 
 def main_menu_keyboard():
     return keyboard(
