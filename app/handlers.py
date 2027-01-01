@@ -772,7 +772,7 @@ async def receive_separation_audio(message: Message, state: FSMContext, config: 
         )
 
 
-async def _run_demucs(source: Path, output_dir: Path, log_path: Path, on_progress=None):
+async def _run_demucs(source: Path, output_dir: Path, log_path: Path):
     command = [
         "python", "-m", "demucs",
         "-n", "htdemucs_ft",
@@ -788,21 +788,12 @@ async def _run_demucs(source: Path, output_dir: Path, log_path: Path, on_progres
         process = await asyncio.create_subprocess_exec(
             *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
         )
-        tail = b""
-        last_percent = -1
         try:
             while True:
-                chunk = await process.stderr.read(256)
+                chunk = await process.stderr.read(4096)
                 if not chunk:
                     break
                 error_log.write(chunk)
-                tail = (tail + chunk)[-4096:]
-                match = re.search(rb"(\d{1,3})%", tail)
-                if match and on_progress:
-                    percent = min(99, int(match.group(1)))
-                    if percent != last_percent:
-                        last_percent = percent
-                        await on_progress(percent)
             return_code = await process.wait()
         except asyncio.CancelledError:
             if process.returncode is None:
@@ -853,20 +844,8 @@ async def choose_separation(callback: CallbackQuery, state: FSMContext, bot, con
             "این مرحله ممکنه چند دقیقه طول بکشه؛ لطفاً منتظر بمون.",
             parse_mode="HTML",
         )
-        last_percent = -10
-        async def separation_progress(percent):
-            nonlocal last_percent
-            if percent - last_percent >= 3:
-                last_percent = percent
-                filled = max(0, min(10, round(percent / 10)))
-                bar = "▰" * filled + "▱" * (10 - filled)
-                await status.edit_text(
-                    "🎧 <b>در حال جداسازی صدا</b>\n"
-                    f"بخش انتخاب‌شده: <b>{label}</b>\n\n"
-                    f"<b>{percent}%</b> {bar}", parse_mode="HTML",
-                )
         vocals, instrumental = await _run_demucs(
-            source, folder / "separated", folder / "demucs.log", on_progress=separation_progress
+            source, folder / "separated", folder / "demucs.log"
         )
         output = vocals if want_vocals else instrumental
         if not output.exists() or output.stat().st_size == 0:
