@@ -21,7 +21,7 @@ def _group_words(words, left_limit: float, right_limit: float):
     def flush():
         nonlocal current, group_start, group_end
         if current and group_start is not None and group_end is not None and group_end > group_start:
-            text = re.sub(r"\\s+", " ", "".join(current)).strip()
+            text = re.sub(r"\s+", " ", "".join(current)).strip()
             if text:
                 groups.append((text, (group_start - left_limit, group_end - left_limit)))
         current = []
@@ -92,7 +92,7 @@ async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, tri
     # Fallback for models/audio where word-level timestamps are unavailable.
     lines, cues = [], []
     for seg in result:
-        line = re.sub(r"\\s+", " ", (seg.text or "").strip())
+        line = re.sub(r"\s+", " ", (seg.text or "").strip())
         left, right = max(float(seg.start), left_limit), min(float(seg.end), right_limit)
         if line and right > left:
             lines.append(line)
