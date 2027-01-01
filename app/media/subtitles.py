@@ -65,7 +65,7 @@ async def transcribe_farsi(audio: Path, workspace: Path, trim_start_ms: int, tri
 
     model_cache = Path.home() / ".cache" / "faster-whisper"
     model = await asyncio.to_thread(
-        WhisperModel, "large-v3-turbo", device="cpu", compute_type="int8",
+        WhisperModel, "medium", device="cpu", compute_type="int8",
         download_root=str(model_cache),
     )
     segments, _ = await asyncio.to_thread(
