@@ -53,9 +53,9 @@ jobs:
           SESSION_MINUTES: ${{ inputs.session_minutes || '330' }}
         run: |
           set +e
-          timeout --signal=INT --kill-after=30s "${SESSION_MINUTES}m" python main.py
+          timeout --signal=TERM --kill-after=20s "${SESSION_MINUTES}m" python main.py
           status=$?
-          if [ "$status" -eq 124 ]; then
+          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             echo "Planned session limit reached; next session will be started automatically."
             exit 0
           fi
