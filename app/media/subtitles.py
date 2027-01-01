@@ -113,7 +113,7 @@ def write_ass_subtitles(path: Path, lines: list[str], cues: list[tuple[float, fl
     alignment, pos_x, pos_y = placements[position]
     if not lines or len(lines) != len(cues):
         raise ValueError("متن و زمان‌بندی زیرنویس مطابقت ندارند.")
-    header = \"\"\"[Script Info]
+    header = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
 PlayResY: 1080
@@ -126,9 +126,9 @@ Style: Default,Vazirmatn,54,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,-1,0,0,0
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-\"\"\"
+"""
     events = []
     for line, (start, end) in zip(lines, cues):
         safe = line.replace("\\\\", r"\\\\").replace("{", r"\\{").replace("}", r"\\}")
         events.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{{\\\\an{alignment}\\\\pos({pos_x},{pos_y})\\\\fad(250,250)}}{safe}")
-    path.write_text(header + "\\n".join(events) + "\\n", encoding="utf-8")
+    path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
