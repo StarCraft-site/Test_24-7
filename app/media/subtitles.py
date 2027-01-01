@@ -135,7 +135,7 @@ def write_ass_subtitles(
     if not lines or len(lines) != len(cues):
         raise ValueError("متن و زمان‌بندی زیرنویس مطابقت ندارند.")
 
-    safe_font = re.sub(r"[,\\r\\n]", "", str(font_name)) or "Vazirmatn"
+    safe_font = re.sub(r"[,\r\n]", "", str(font_name)) or "Vazirmatn"
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
