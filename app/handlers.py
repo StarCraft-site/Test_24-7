@@ -16,7 +16,7 @@ from PIL import Image
 from app.config import Config
 from app.keyboards import (confirm_keyboard, keyboard, main_menu_keyboard,
                            mode_keyboard, music_volume_keyboard,
-                           separation_choice_keyboard, trim_confirm_keyboard, subtitle_choice_keyboard, subtitle_review_keyboard)
+                           separation_choice_keyboard, trim_confirm_keyboard, subtitle_choice_keyboard, subtitle_review_keyboard, subtitle_position_keyboard)
 from app.media.commands import build_render_command
 from app.media.models import RenderSettings
 from app.media.probe import probe_media
@@ -615,10 +615,22 @@ async def subtitle_edit_start(callback: CallbackQuery, state: FSMContext):
 @router.message(ProjectFlow.subtitle_edit)
 async def subtitle_edit_receive(message: Message, state: FSMContext):
     data = await state.get_data()
-    lines = [line.strip() for line in (message.text or "").splitlines() if line.strip()]
+    raw = (message.text or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = []
+    for raw_line in raw.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Accept copied numbered previews, including Persian and Arabic digits.
+        line = re.sub(r"^\s*[0-9۰-۹٠-٩]+\s*[.)、:\-]\s*", "", line)
+        if line:
+            lines.append(line)
     expected = len(data.get("subtitle_cues", []))
     if len(lines) != expected:
-        await message.answer(f"تعداد جمله‌ها باید دقیقاً {expected} خط باشد. متن را دوباره بفرست.")
+        await message.answer(
+            f"تعداد جمله‌های زمان‌بندی‌شده {expected} تاست، اما {len(lines)} خط دریافت کردم. "
+            "شماره‌گذاری ابتدای خط‌ها اشکالی ندارد؛ هر جمله را در یک خط جدا بفرست."
+        )
         return
     await state.update_data(subtitle_lines=lines)
     await state.set_state(ProjectFlow.subtitle_review)
@@ -627,12 +639,31 @@ async def subtitle_edit_receive(message: Message, state: FSMContext):
 
 
 @router.callback_query(F.data == "subtitle_accept")
-async def subtitle_accept(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+async def subtitle_accept(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(ProjectFlow.subtitle_position)
+    await callback.message.edit_text(
+        "📍 <b>جای نمایش زیرنویس رو انتخاب کن:</b>",
+        reply_markup=subtitle_position_keyboard(),
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("subtitle_pos_"))
+async def subtitle_set_position(callback: CallbackQuery, state: FSMContext, bot, config: Config):
+    choice = callback.data.removeprefix("subtitle_pos_")
+    allowed = {"very_high", "high", "middle", "low", "very_low"}
+    if choice not in allowed:
+        await callback.answer("جایگاه نامعتبر است.", show_alert=True)
+        return
     data = await state.get_data()
     ass_path = _workspace(data) / "subtitles.ass"
     try:
-        write_ass_subtitles(ass_path, data["subtitle_lines"], data["subtitle_cues"])
-        await state.update_data(subtitle_path=str(ass_path))
+        write_ass_subtitles(
+            ass_path, data["subtitle_lines"], data["subtitle_cues"],
+            position=choice,
+        )
+        await state.update_data(subtitle_path=str(ass_path), subtitle_position=choice)
     except Exception as exc:
         await callback.answer(f"ساخت زیرنویس ناموفق بود: {str(exc)[:150]}", show_alert=True)
         return
