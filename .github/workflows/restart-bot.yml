@@ -55,9 +55,17 @@ jobs:
 
             if (context.eventName === "schedule") {
               const latest = data.workflow_runs[0];
-              if (!latest || latest.conclusion !== "failure") {
-                core.info("Latest session was not a failure; watchdog will not start a new session.");
-                return;
+              if (!latest) {
+                core.info("No prior bot session found; watchdog will start the first session.");
+              } else {
+                const ageMs = Date.now() - new Date(latest.updated_at).getTime();
+                const needsRestart =
+                  latest.conclusion === "failure" ||
+                  (latest.conclusion === "success" && ageMs >= 5 * 60 * 1000);
+                if (!needsRestart) {
+                  core.info(`Latest session is ${latest.conclusion} and only ${Math.round(ageMs / 60000)} minute(s) old; no restart needed.`);
+                  return;
+                }
               }
             }
 
