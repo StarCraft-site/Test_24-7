@@ -28,8 +28,8 @@ def _group_words(words, left_limit: float, right_limit: float):
         group_start = group_end = None
 
     for word in words:
-        token = (getattr(word, "word", "") or "").strip()
-        if not token:
+        token = getattr(word, "word", "") or ""
+        if not token.strip():
             continue
         start = max(float(word.start), left_limit)
         end = min(float(word.end), right_limit)
